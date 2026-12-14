@@ -1234,8 +1234,10 @@ bool advanceRun(){return runMode()&&(!testing||demoProgress);}
 int needXP(){int n=min(12,lvl-1);return (stage==RIDGE?4:1)*(120+120*n+20*n*n);}
 float maxHP(){return 100+8*ranks[2];}
 void cue(int,float=1.f);void clean();
+// 0.43: levels and level-up perks are switched off for now (code kept): no level-up, no perk menu, no level bar.
+bool levelsOn=false;
 void beginChoice(){
- if(choosing||xp<needXP()||!advanceRun())return;
+ if(!levelsOn||choosing||xp<needXP()||!advanceRun())return;
  xp-=needXP();lvl++;held=false;choosing=true;pick=0;
  vector<int> fresh,old;
  for(int i=0;i<8;i++)if(ranks[i]<3)(ranks[i]?old:fresh).push_back(i);
@@ -3731,7 +3733,7 @@ void hud(){
  else if(slotsOpen)txt(50,menuTop()-18,slotsOpen==1?L"СОХРАНИТЬ   /   выбери слот":L"ЗАГРУЗИТЬ   /   выбери слот",gold,3);
  txt(50,h-112,physical?L"P   Физика суставов   /   T в игре: тест трёх падений":L"P   Простое падение   /   T в игре: тест трёх падений",gold,3);
  txt(50,h-86,L"F11   Полный экран       F9   Эффекты       M   Звук",ivory,3);
- txt(50,h-52,L"BUILD  0.42    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
+ txt(50,h-52,L"BUILD  0.43    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
  }else{
  if(slotFlash>nowS())txt(640,200,slotNote,cyan,3);
  rect(19,18,325,98,ink,.84);txt(36,45,stage==CLUB?L"ОСМОТР":stage==BENCH?L"ТЕСТ   "+n(30-int(age))+L" с":L"DJ   /   "+n(kills)+L" KO",gold);
@@ -3741,9 +3743,9 @@ void hud(){
  if(runMode()){
  rect(36,53,283,8,0x44233b);rect(36,53,283*sat(hp/maxHP()),8,0xff536d);
  txt(217,45,L"HP "+n(int(hp))+L"/"+n(int(maxHP())),ivory,3);
- rect(19,184,325,56,ink,.93);
+ if(levelsOn){rect(19,184,325,56,ink,.93);
  txt(34,207,L"УРОВЕНЬ  "+n(lvl),gold);txt(188,207,L"XP  "+n(xp)+L" / "+n(needXP()),cyan,3);
- rect(34,218,285,8,0x2d2a49);rect(34,218,285*sat(float(xp)/needXP()),8,cyan);
+ rect(34,218,285,8,0x2d2a49);rect(34,218,285*sat(float(xp)/needXP()),8,cyan);}
  if(ice>0){rect(w*.5f-78,h-103,156,28,ink,.9);txt(w*.5f-64,h-83,L"ЛЁД     "+dec(ice)+L" с",cyan);}
  }
  txt(36,91,stage==BENCH?L"На полу изначально 1000":lab?L"Tab    Сменить ракурс":stage==CLUB?L"+ / -   Толпа      R   Падения":(shovelOn?wstring(L"Лопата   /   ЛКМ копнуть   Q убрать"):wstring(kits[gun].name)+(autoFire?L"   /   Авто":L"   /   Ручной")),ivory);
@@ -4528,7 +4530,7 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE,LPSTR args,int){
  loot.push_back({hero,7});pickups(.01f);if(cleanX>=36)return 48;
  loot.push_back({hero,6});pickups(.01f);if(!kills)return 49;
  log<<"ice thaw, sweep, blast ok "<<kills<<endl;
- beginMode(RIDGE);for(int i=0;i<26;i++){xp=needXP()+7;beginChoice();if(!choosing||xp!=7)return 50;
+ levelsOn=true;beginMode(RIDGE);for(int i=0;i<26;i++){xp=needXP()+7;beginChoice();if(!choosing||xp!=7)return 50;
  int j=0;for(int a=0;a<3;a++)if(offer[a]<8)j=a;chooseTrait(j);}
  int sum=0;for(int k:ranks){sum+=k;if(k>3)return 51;}
  log<<"allocated "<<sum<<" GL "<<glGetError()<<endl;return sum==24?0:52;}
