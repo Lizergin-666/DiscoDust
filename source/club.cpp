@@ -3441,6 +3441,12 @@ void render(){invDist=0;axes(!lab&&!showroom&&(runMode()||stage==CLUB));iceTime=
  buildView(eye,look,camMode==2?fpFov:camMode>=3?72.f:68.f,float(width)/height);
  V h=localXY(hero);cam={h.x,h.y};cw=ch=30;
  }
+ if(stage==MENU&&!lab&&!showroom){
+ // 0.48 lobby: the hero faces the camera; a slow sway keeps the shot alive.
+ float sway=.1f*sinf(clockT*.35f);V f=dir(aim+.62f+sway);
+ V eye=hero+f*6.4f+Z*(foot+1.55f),at=hero+Z*(foot+1.05f);
+ V look=(at-eye).unit();fpsView=true;invDist=0;aimPitch=-.55f;
+ buildView(eye,look,38.f,float(width)/height);V h=localXY(hero);cam={h.x,h.y};cw=ch=30;}
  if(!lab)decor();
  updateSurface();
  for(auto& c:terrain)if(!hidePile&&c.layers&&visible(c.top.g.p,2.f+c.h*slope))pile(c);
@@ -3767,7 +3773,7 @@ void hud(){
  if(runMode())lootLabels(w,h);
  float x=mouseX*w,y=mouseY*h;if(!fpsView)redDot(x,y);else if(camMode==2)rect(w*.5f-1,h*.5f-1,3,3,ivory);return;}
  if(runMode()&&!pauseGame)lootLabels(w,h);
- if(!showroom){rect(w-347,151,328,67,ink,.85);
+ if(!showroom&&stage!=MENU){rect(w-347,151,328,67,ink,.85);
  txt(w-332,175,L"H   Тени    "+shadowLabel(),lights?cyan:gold,3);
  txt(w-332,201,L"J   Свет     K   AO     L   Качество",ivory,3);
  if(freezeScene&&playView){
@@ -3795,11 +3801,29 @@ void hud(){
  txt(40,h-23,L"1-4   Раздел      Влево / вправо   Модель      A / D   Поворот      Колесо   Ближе / дальше      X   Движение      Y / Esc   В меню");
  return;}
  if(stage==MENU||pauseGame||stage==RESULT||stage==END){
- rect(0,0,w,h,0x04030d,.21);rect(0,0,556,h,0x080611,.91);rect(49,62,53,5,pink);
+ if(stage==MENU&&!slotsOpen&&!settingsOpen){
+ // Lobby: soft left fade instead of a solid panel, tabs on top, cards on the right.
+ for(int i=0;i<14;i++)rect(i*40.f,0,40,h,0x05040c,.86f*(1-i/14.f));
+ rect(0,0,w,64,0x05040c,.78f);rect(0,63,w,1,0x3a3157);
+ const wchar_t* tabs[]={L"ИГРАТЬ",L"ОРУЖИЕ",L"ГЕРОЙ",L"ГАЛЕРЕЯ",L"НАСТРОЙКИ"};float tx=w*.5f-300;
+ for(int i=0;i<5;i++){float tw=i==0?96.f:i==4?130.f:i==3?110.f:96.f;if(i==0)rect(tx-10,18,tw,30,cyan);txt(tx,40,tabs[i],i==0?ink:ivory,3);tx+=tw+18;}
+ txt(w-250,40,L"DJ   /   THE BOSS",gold,3);
+ float x0=w-420,y0=96;
+ rect(x0,y0,380,198,ink,.82f);rect(x0,y0,380,3,pink);
+ txt(x0+18,y0+34,L"ОРУЖИЕ",gold,3);txt(x0+18,y0+74,wstring(kits[gun].name),ivory,1);
+ txt(x0+18,y0+104,L"1-6 сменить    Q лопата",cyan,3);
+ auto bar=[&](float y,const wchar_t* l,float v){txt(x0+18,y,l,ivory,3);rect(x0+150,y-10,200,8,0x2d2a49);rect(x0+150,y-10,200*sat(v),8,kits[gun].color);};
+ bar(y0+138,L"Темп",sat(.12f/kits[gun].delay));bar(y0+160,L"Дальность",sat(kits[gun].speed*kits[gun].life/90));bar(y0+182,L"Мощь",sat(kits[gun].size/.24f));
+ float y1=h-250;rect(x0,y1,380,170,ink,.82f);rect(x0,y1,380,3,cyan);
+ txt(x0+18,y1+34,L"СЕТ ДНЯ",gold,3);txt(x0+18,y1+70,L"BERLIN   /   5:04",ivory,1);
+ txt(x0+18,y1+100,L"Дроп на 0:30. В 2:02 все падают.",ivory,3);
+ txt(x0+18,y1+124,L"Закрой 8 порталов трупами лопатой.",ivory,3);
+ txt(x0+18,y1+148,L"02   НАЧАТЬ СЕТ   /   Enter",cyan,3);
+ rect(49,62+44,53,5,pink);
+ }else{rect(0,0,w,h,0x04030d,.21);rect(0,0,556,h,0x080611,.91);rect(49,62,53,5,pink);}
  txt(49,103,L"BERLIN     /     SIDE A     /     02:46",gold);
  txt(45,177,L"DISCO MORTIS",ivory,2);
  if(stage==MENU){
- txt(w-332,315,L"Y    Галерея",gold,1);txt(w-332,348,L"I    Покрытие пола",cyan);
  txt(50,225,L"Пластинка на 666 минут. Первый дроп.",ivory,1);
  txt(50,258,L"Все хотят поговорить с диджеем. Лично.",cyan);
  }else if(stage==RESULT){
@@ -3820,7 +3844,7 @@ void hud(){
  else if(slotsOpen)txt(50,menuTop()-18,slotsOpen==1?L"СОХРАНИТЬ   /   выбери слот":L"ЗАГРУЗИТЬ   /   выбери слот",gold,3);
  txt(50,h-112,physical?L"P   Физика суставов   /   T в игре: тест трёх падений":L"P   Простое падение   /   T в игре: тест трёх падений",gold,3);
  txt(50,h-86,L"F11   Полный экран       F9   Эффекты       M   Звук",ivory,3);
- txt(50,h-52,L"BUILD  0.47    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
+ txt(50,h-52,L"BUILD  0.48    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
  }else{
  if(slotFlash>nowS())txt(640,200,slotNote,cyan,3);
  rect(19,18,325,98,ink,.84);txt(36,45,stage==CLUB?L"ОСМОТР":stage==BENCH?L"ТЕСТ   "+n(30-int(age))+L" с":L"DJ   /   "+n(kills)+L" KO",gold);
@@ -4226,6 +4250,9 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE,LPSTR args,int){
  log<<"pos z "<<zmin<<".."<<zmax<<" attr8 "<<amin<<".."<<amax<<" big "<<big<<" nv "<<dancers[0].nv<<" shoulder "<<dancers[0].anchors[139][3].z<<" hand "<<dancers[0].anchors[139][8].x<<","<<dancers[0].anchors[139][8].z<<endl;}
  for(float p:{.7f,0.f,-.8f}){aimPitchGoal=aimPitch=p;travel={.001f,0};render();travel={};render();snap(("pitch"+to_string(int(p*10))+".bmp").c_str());}
  camMode=0;return 0;}
+ if(testing&&strstr(args,"--testlobby")){
+ beginMode(MENU);gun=1;for(int i=0;i<60;i++)step(1.f/120);render();hud();snap("lobby0.bmp");
+ gun=3;render();hud();snap("lobby1.bmp");focus=4;chooseMenu();render();hud();snap("lobby2.bmp");return 0;}
  if(testing&&strstr(args,"--testguns")){
  beginMode(RIDGE);autoFire=false;crowdStop=true;guests.clear();for(int i=0;i<30;i++)step(1.f/120);
  if(!weaponModels)return 180;
