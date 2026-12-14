@@ -51,3 +51,15 @@
 - swish (бросок): Mechanical Wave, Fast Action Swish_HW 05.
 - roll (каток): Sound Ex Machina, Metallic ball rolling on concrete 02.
 - thud (каток бьёт): Soundrangers, boulder_impact_on_stones_14.
+
+## 0.38 Gore (DiscoDust)
+
+Звуки (Sonniss GDC Game Audio Bundle, royalty-free, коммерческое использование разрешено):
+- thud0.wav — Gamemaster Audio, Punch Sound Pack: punch_general_body_impact_03
+- thud1.wav — The Chris Alan, Hand-to-Hand Combat: Body Hits - Deep Punch 02
+- thud2.wav — Red Libraries, Bodyfall: RL_bodyfall_Concrete_Generic_Feet_Mid_Mono_Med_Impact_02
+- squelch.wav — Epic Stock Media, Tower Defense Game: Hit Blood Spill Splat Wood Impact Light Hit Squelch Small Thump 03
+
+Модели и текстуры в props.dat (CC0):
+- Poly Haven (polyhaven.com, CC0): sofa_02, coffee_table_round_01, metal_stool_02, wine_bottles_01, brass_goblets.
+- OpenGameArt «3D dungeon debris – gibs» и «skull and bones» 1–2 (CC0); текстуры органики 3dtextures.me organic-matter-001 (CC0), сердце и лёгкие — Scribe (CC0).

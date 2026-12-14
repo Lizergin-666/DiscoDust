@@ -1,0 +1,8 @@
+NVIDIA GeForce RTX 3050 Ti Laptop GPU/PCIe/SSE2 1920x1080
+props 28 ok 1
+pistol gems 8 pools 0
+pistol corpses 8 gems left 0 xp 160 lvl 0 gibs 0
+gib pieces 171 flying 0 pools 77
+twenty corpses height 0.507 one 0.26
+blood step drops 120
+karcher carried 8 hero 1 guests 0 gore 171->171 heroX 31.6
