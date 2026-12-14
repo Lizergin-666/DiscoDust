@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>
+#include <wincodec.h>
 #include <GL/gl.h>
 #include <GL/glext.h>
 #include <algorithm>
@@ -124,7 +125,9 @@ bool couture=true,showroom=false;
 int pickLook=10;float turn=0;int galCat=0,galPick=0;float galZoom=1;V weaponLo[6],weaponHi[6];
 constexpr int meshes=256;
 // Weapon models: each colour part of each weapon is one mesh (index >= 11).
-struct WeaponPart{int k;V color;};
+struct WeaponPart{int k;V color;float kind=0;};
+// 0.40: real textures of weapons (guns.dat) and people (skins.dat), JPEG blobs decoded by WIC into one array on unit 10.
+vector<string> skinJpeg;int gunLayers=0;GLuint skinUVTex=0;int skinBase[6+3*6];
 struct PropPart{int k,layer;bool shiny;V tint;};struct Prop{string name;vector<PropPart> parts;V lo{1e9f,1e9f,1e9f},hi{-1e9f,-1e9f,-1e9f};};vector<Prop> props;vector<float> uvCPU;bool propsOk=false;vector<WeaponPart> weaponParts[6];bool weaponModels=false;
 const float weaponLen[6]={.42f,1.f,1.f,1.05f,.86f,.86f},weaponGrip[6]={.2f,.3f,.24f,.3f,.3f,.3f},weaponLift[6]={.0f,.08f,.02f,.06f,.06f,.06f};
 bool depthStyle=true;vector<Inst> core;vector<Inst> group[meshes];int first[meshes],num[meshes];
@@ -323,6 +326,48 @@ void uploadMesh(Dancer& d,const vector<unsigned short>& ix,const vector<short>& 
 // The DJ alone has one streamed pose. All crowd meshes stay immutable.
 GLuint djVA,djVB; vector<short> neutral,posed,jog;vector<Inst> djDraw;int heroDancer=0;bool bossHero=false;// 0.38: the hero is body 2 of people.dat (The Boss)
 GLuint boneTex;vector<float> boneRows;
+// 0.40: JPEG -> RGBA 2048x2048 through Windows Imaging Component (no extra libraries).
+bool decodeJPEG(const string& blob,int size,vector<unsigned char>& out){
+ static IWICImagingFactory* wic=nullptr;
+ if(!wic){CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&wic))))return false;}
+ IWICStream* st=nullptr;IWICBitmapDecoder* dec=nullptr;IWICBitmapFrameDecode* fr=nullptr;IWICBitmapScaler* sc=nullptr;IWICFormatConverter* cv=nullptr;bool ok=false;
+ if(SUCCEEDED(wic->CreateStream(&st))&&SUCCEEDED(st->InitializeFromMemory((BYTE*)blob.data(),DWORD(blob.size())))&&
+    SUCCEEDED(wic->CreateDecoderFromStream(st,nullptr,WICDecodeMetadataCacheOnDemand,&dec))&&SUCCEEDED(dec->GetFrame(0,&fr))&&
+    SUCCEEDED(wic->CreateBitmapScaler(&sc))&&SUCCEEDED(sc->Initialize(fr,size,size,WICBitmapInterpolationModeFant))&&
+    SUCCEEDED(wic->CreateFormatConverter(&cv))&&SUCCEEDED(cv->Initialize(sc,GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom))){
+  out.resize(size_t(size)*size*4);ok=SUCCEEDED(cv->CopyPixels(nullptr,size*4,UINT(out.size()),out.data()));}
+ for(IUnknown* u:{(IUnknown*)cv,(IUnknown*)sc,(IUnknown*)fr,(IUnknown*)dec,(IUnknown*)st})if(u)u->Release();
+ return ok;}
+// skins.dat: per-vertex texture coordinates of the people (near + crowd meshes) and their JPEG textures.
+void loadSkins(){
+ fill(begin(skinBase),end(skinBase),-1);
+ vector<float> table;int skinLayers=0;
+ wchar_t path[2048];GetModuleFileNameW(nullptr,path,2048);wstring dir(path);dir.resize(dir.find_last_of(wchar_t(92))+1);
+ if(FILE* q=_wfopen((dir+L"skins.dat").c_str(),L"rb")){char mg[4];int nt=0;bool ok=fread(mg,1,4,q)==4&&!memcmp(mg,"SKN1",4)&&fread(&nt,4,1,q)==1&&nt>=0&&nt<40;
+  for(int i=0;i<nt&&ok;i++){int n=0;ok=fread(&n,4,1,q)==1&&n>0&&n<(32<<20);if(!ok)break;string b(n,0);ok=fread(&b[0],1,n,q)==size_t(n);if(ok)skinJpeg.push_back(b);}
+  if(ok)skinLayers=nt;
+  int nb=0;ok=ok&&fread(&nb,4,1,q)==1&&nb>0&&nb<=6;
+  for(int b=0;b<nb&&ok;b++)for(int lod=0;lod<2&&ok;lod++){int nv=0;ok=fread(&nv,4,1,q)==1&&nv>0&&nv<32000;if(!ok)break;
+   vector<float> t(size_t(nv)*3);ok=fread(t.data(),4,t.size(),q)==t.size();if(!ok)break;
+   int di=6+3*b+lod;if(b>=extraBodies||dancers[di].nv!=nv)continue;   // the mesh in people.dat must match
+   skinBase[di]=int(table.size()/4);
+   for(int v=0;v<nv;v++){table.push_back(t[v*3]);table.push_back(1-t[v*3+1]);table.push_back(t[v*3+2]>=0?t[v*3+2]+gunLayers:-1.f);table.push_back(0);}}
+  fclose(q);if(!ok){fill(begin(skinBase),end(skinBase),-1);table.clear();skinJpeg.resize(gunLayers);}}
+ if(!table.empty()){int rows=int((table.size()/4+4095)/4096);table.resize(size_t(rows)*4096*4,-1.f);
+  glGenTextures(1,&skinUVTex);ActiveTexture(GL_TEXTURE11);glBindTexture(GL_TEXTURE_2D,skinUVTex);
+  glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,4096,rows,0,GL_RGBA,GL_FLOAT,table.data());
+  for(auto k:{GL_TEXTURE_MIN_FILTER,GL_TEXTURE_MAG_FILTER})glTexParameteri(GL_TEXTURE_2D,k,GL_NEAREST);}
+ // One sRGB DXT1 texture array: weapon layers first, then people.
+ const int S=2048;int nl=int(skinJpeg.size());
+ if(nl){vector<unsigned char> all(size_t(nl)*S*S*4),px;
+  for(int i=0;i<nl;i++){if(decodeJPEG(skinJpeg[i],S,px))memcpy(&all[size_t(i)*S*S*4],px.data(),px.size());else memset(&all[size_t(i)*S*S*4],128,size_t(S)*S*4);}
+  GLuint tex;glGenTextures(1,&tex);ActiveTexture(GL_TEXTURE10);glBindTexture(GL_TEXTURE_2D_ARRAY,tex);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+  TexImage3D(GL_TEXTURE_2D_ARRAY,0,0x8C4C/*COMPRESSED_SRGB_S3TC_DXT1*/,S,S,nl,0,GL_RGBA,GL_UNSIGNED_BYTE,all.data());
+  if(glGetError()){TexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_SRGB8_ALPHA8,S,S,nl,0,GL_RGBA,GL_UNSIGNED_BYTE,all.data());}
+  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+  glTexParameterf(GL_TEXTURE_2D_ARRAY,0x84FE,8.f);GenerateMipmap(GL_TEXTURE_2D_ARRAY);}
+ ActiveTexture(GL_TEXTURE0);skinJpeg.clear();skinJpeg.shrink_to_fit();
+}
 void loadClub(){
  wchar_t file[MAX_PATH];GetModuleFileNameW(nullptr,file,MAX_PATH);
  wstring dir=wstring(file).substr(0,wstring(file).find_last_of(L"\\")+1);
@@ -422,6 +467,7 @@ void loadClub(){
  for(int i=2;i<=6;i++){EnableVertexAttribArray(i);VertexAttribPointer(i,i==6?4:3,GL_FLOAT,false,sizeof(Inst),(void*)(size_t)((i-2)*12));VertexAttribDivisor(i,1);}}}
  if(!ok)break;bodySex[2+b]=sex;extraBodies=b+1;}
  if(q)fclose(q);}
+ loadSkins();
  BindVertexArray(0);
  f=openFile(L"plate.bmp");if(!f)throw string("Missing plate.bmp");
  unsigned char header[54];read(header,54);unsigned int offset;memcpy(&offset,header+10,4);fseek(f,offset,SEEK_SET);
@@ -440,8 +486,10 @@ void peoplePass(bool mainView){
  glStencilMask(255);glClearStencil(0);glClear(GL_STENCIL_BUFFER_BIT);
  glEnable(GL_STENCIL_TEST);glStencilOp(GL_KEEP,GL_KEEP,GL_REPLACE);}
 
+ GLint curP=0;glGetIntegerv(GL_CURRENT_PROGRAM,&curP);GLint locB=GetUniformLocation(curP,"skinBase"),locN=GetUniformLocation(curP,"skinNV");
+ auto skinFor=[&](int di){if(locB>=0){Uniform1i(locB,skinUVTex?skinBase[di]:-1);Uniform1i(locN,max(1,dancers[di].nv));}};
  for(auto& d:dancers){
- BindVertexArray(d.va);
+ BindVertexArray(d.va);skinFor(int(&d-dancers));
  for(int i=0;i<FRAMES;i++){auto& v=d.poses[i];if(v.empty())continue;
  BindBuffer(GL_ARRAY_BUFFER,ib);BufferData(GL_ARRAY_BUFFER,v.size()*sizeof(Inst),v.data(),GL_STREAM_DRAW);
  // Frame 138 is the pile rig. Only visible living fragments bypass focus blur.
@@ -455,6 +503,7 @@ void peoplePass(bool mainView){
  }
  }
  if(!djDraw.empty()){
+ skinFor(heroDancer);
  BindVertexArray(djVA);BindBuffer(GL_ARRAY_BUFFER,ib);
  BufferData(GL_ARRAY_BUFFER,sizeof(Inst),djDraw.data(),GL_STREAM_DRAW);
  // Draw the covered pixels against scene depth before the actual DJ writes depth.
@@ -467,6 +516,7 @@ void peoplePass(bool mainView){
  DrawElementsInstancedBaseVertex(GL_TRIANGLES,dancers[heroDancer].ni,GL_UNSIGNED_SHORT,0,1,0);
  }
  if(mainView)glDisable(GL_STENCIL_TEST);
+ if(locB>=0)Uniform1i(locB,-1);
  BindVertexArray(vao);
 }
 void batch(int k){
@@ -677,6 +727,7 @@ mat3x4 skinPose(vec3 q,float code){
 }
 uniform mat4 vp;uniform int fp;uniform int deep;layout(location=9)in vec3 fit;flat out float paintMark;flat out vec3 root;uniform vec4 lensA,lensB;uniform vec4 orbit;uniform vec4 view,clk,sun,origin;flat out float fade;flat out int actor;out vec3 world;out vec3 localPos;flat out float fabric;out vec3 col;out vec2 uv;flat out float mode;
 flat out float texL;flat out float texP;out vec2 tuv2;layout(location=10)in vec2 tuv;
+uniform int skinBase,skinNV;uniform sampler2D skinUV;flat out float texS;out vec2 suv;
 void main(){
  vec3 w=o+mat3(a,b,c)*pos;w.z+=(rest.x>0.?fit.y:fit.x)*(1.-smoothstep(1900.,8600.,rest.y));vec3 sn;root=o;paintMark=fit.z;
  if(tint.w==-8.)w=pos.y<0.?(pos.x<0.?o:a):(pos.x<0.?b:c);
@@ -690,6 +741,7 @@ void main(){
  if(mode>=100.){mode-=100.;if(deep==0)gl_Position.z-=1.05/300.;}
  texL=-1.;if(mode>=40.&&mode<50.){texL=mode-40.;mode=texL==3.?2.:0.;}
  texP=-1.;tuv2=tuv;if(mode>=80.&&mode<100.){texP=floor(mode-80.+.01);mode=fract(mode)>.25?2.:0.;}
+ texS=-1.;suv=tuv;if(mode<=-500.&&mode>-560.){texS=floor(-mode-500.+.01);mode=0.;}
  fabric=mode>=20.&&mode<60.?mode-19.:0.;
  if(fabric>.5)mode=fabric==2.?2.:0.;
  uv=pos.xy;col=tint.rgb;
@@ -698,10 +750,12 @@ void main(){
  // Texture colour baked as RGB565 (sRGB) in rest.z; clothes take the guest tint with the texture's shading.
  int c565=int(rest.z<0.?rest.z+65536.:rest.z);
  vec3 tex=pow(vec3(float((c565>>11)&31)/31.,float((c565>>5)&63)/63.,float(c565&31)/31.),vec3(2.2));
- localPos=rest*.0001;col=tex*(region==1?1.25:region==6?1.1:.95);
+ // 0.40: the real texture of the character (skins.dat), sampled per pixel in the fragment shader.
+ if(skinBase>=0){int vi=skinBase+gl_VertexID%skinNV;vec4 st=texelFetch(skinUV,ivec2(vi%4096,vi/4096),0);if(st.z>=0.){texS=st.z;suv=st.xy;tex=vec3(.59);}}
+ localPos=rest*.0001;col=tex*(texS>=0.?1.:region==1?1.25:region==6?1.1:.95);
  // 0.38: real textures of the Mixamo characters; the guest tint only warms them a little.
- if(region==3)col=mix(tex,tint.rgb*1.1*detail,.12);
- if(region==5)col=mix(tex,tint.rgb*.85*detail,.1);
+ if(region==3&&texS<0.)col=mix(tex,tint.rgb*1.1*detail,.12);
+ if(region==5&&texS<0.)col=mix(tex,tint.rgb*.85*detail,.1);
  }
  if(mode==0.||mode==2.){
  vec3 n=normalize(tint.w<=-1000.?sn:mat3(normalize(a),normalize(b),normalize(c))*nor);
@@ -722,7 +776,7 @@ void main(){
  }
 })",(string("#version 330\n")+shadowCode+R"(
 uniform int revealDJ;uniform int deep;flat in float paintMark;flat in vec3 root;uniform vec4 lensA,lensB;uniform vec4 orbit;flat in float fade;flat in int actor;uniform int reliefOn;uniform int iced;uniform sampler2D terrainTex;in vec3 world;in vec3 localPos;flat in float fabric;in vec3 col;in vec2 uv;flat in float mode;out vec4 frag;uniform vec4 eyeW;
-flat in float texL;uniform sampler2DArray matTex;uniform vec4 matMean[6];flat in float texP;in vec2 tuv2;uniform sampler2DArray propTex;uniform vec4 clk;
+flat in float texL;uniform sampler2DArray matTex;uniform vec4 matMean[6];flat in float texP;in vec2 tuv2;uniform sampler2DArray propTex;flat in float texS;in vec2 suv;uniform sampler2DArray skinTex;uniform vec4 clk;
 float segD(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h);}
 float digitD(vec2 p,int n){int m=n==0?63:n==1?6:n==2?91:n==3?79:n==4?102:n==5?109:n==6?125:n==7?7:n==8?127:111;float d=1e3;
  if((m&1)!=0)d=min(d,segD(p,vec2(0,2),vec2(1,2)));if((m&2)!=0)d=min(d,segD(p,vec2(1,2),vec2(1,1)));if((m&4)!=0)d=min(d,segD(p,vec2(1,1),vec2(1,0)));
@@ -783,6 +837,7 @@ void main(){
  if(mode>=60.&&mode<70.){float e=max(abs(uv.x),abs(uv.y));frag=vec4(col*(.55+.45*uv.y),(mode-60.)*(.32+.9*smoothstep(.86,1.,e)+.35*pow(max(0.,sin((uv.x-uv.y)*2.6+world.z*.3)),30.)));return;}
  vec3 albedo=col;
  if(texP>=0.)albedo*=texture(propTex,vec3(tuv2,texP)).rgb*1.7;
+ if(texS>=0.)albedo*=texture(skinTex,vec3(suv,texS)).rgb*1.7;
  if(texL>=0.){// Triplanar material detail in world space; tint keeps the scene palette.
  vec3 n=normalize(cross(dFdx(world),dFdy(world)));vec3 bw=pow(abs(n),vec3(4.));bw/=bw.x+bw.y+bw.z;
  float sc=texL==1.?.42:texL==0.?.55:texL==3.?.5:.7;int L=int(texL+.5);
@@ -939,7 +994,21 @@ void main(){
  num[k]=verts.size()/2-first[k];
  if(k==10){// Weapon models.
  wchar_t path[2048];GetModuleFileNameW(nullptr,path,2048);wstring base(path);base.resize(base.find_last_of(wchar_t(92))+1);
- FILE* w=_wfopen((base+L"weapons.dat").c_str(),L"rb");int next=11;
+ int next=11;FILE* w=nullptr;size_t vbase=verts.size();
+ if(FILE* gf=_wfopen((base+L"guns.dat").c_str(),L"rb")){char mg[4];int nt=0;bool ok=fread(mg,1,4,gf)==4&&!memcmp(mg,"GUN1",4)&&fread(&nt,4,1,gf)==1&&nt>=0&&nt<40;
+ vector<string> blobs;for(int i=0;i<nt&&ok;i++){int n=0;ok=fread(&n,4,1,gf)==1&&n>0&&n<(32<<20);if(!ok)break;string b(n,0);ok=fread(&b[0],1,n,gf)==size_t(n);blobs.push_back(b);}
+ int count=0;ok=ok&&fread(&count,4,1,gf)==1&&count==6;
+ for(int g=0;g<6&&ok;g++){int parts=0;ok=fread(&parts,4,1,gf)==1&&parts>0&&parts<64;weaponLo[g]={1e9f,1e9f,1e9f};weaponHi[g]={-1e9f,-1e9f,-1e9f};
+ for(int q=0;q<parts&&ok;q++){int lay=0,nv=0;float c[3];ok=fread(&lay,4,1,gf)==1&&fread(c,4,3,gf)==3&&fread(&nv,4,1,gf)==1&&nv>0&&nv<400000&&lay<nt;if(!ok||next>=meshes){ok=false;break;}
+ vector<float> t(size_t(nv)*8);ok=fread(t.data(),4,t.size(),gf)==t.size();if(!ok)break;
+ uvCPU.resize(verts.size(),0.f);first[next]=verts.size()/2;
+ for(size_t i=0;i<t.size();i+=8){weaponLo[g]={min(weaponLo[g].x,t[i]),min(weaponLo[g].y,t[i+1]),min(weaponLo[g].z,t[i+2])};weaponHi[g]={max(weaponHi[g].x,t[i]),max(weaponHi[g].y,t[i+1]),max(weaponHi[g].z,t[i+2])};
+ verts.push_back({t[i],t[i+1],t[i+2]});verts.push_back({t[i+3],t[i+4],t[i+5]});uvCPU.push_back(t[i+6]);uvCPU.push_back(t[i+7]);}
+ num[next]=verts.size()/2-first[next];weaponParts[g].push_back({next,lay>=0?V{1,1,1}:V{c[0],c[1],c[2]},lay>=0?-500.f-lay:0.f});next++;}}
+ fclose(gf);
+ if(ok){weaponModels=true;gunLayers=nt;skinJpeg=blobs;}
+ else{for(auto& wp:weaponParts)wp.clear();next=11;verts.resize(vbase);uvCPU.resize(verts.size());}}
+ if(!weaponModels)w=_wfopen((base+L"weapons.dat").c_str(),L"rb");
  if(w){int count=0;bool ok=fread(&count,4,1,w)==1&&count==6;
  for(int g=0;g<6&&ok;g++){int parts=0;ok=fread(&parts,4,1,w)==1;
  for(int p=0;p<parts&&ok;p++){float c[3];int nt=0;ok=fread(c,4,3,w)==3&&fread(&nt,4,1,w)==1&&nt>0&&nt<100000;if(!ok)break;
@@ -1036,7 +1105,7 @@ void paint(){
  Uniform4f(GetUniformLocation(p,"dj"),djOrigin.x,djOrigin.y,djOrigin.z,(djShadow&&playView&&djFrame>=0)?1.f:0.f);
  Uniform1i(GetUniformLocation(p,"deep"),depthStyle&&relief&&playView);Uniform1i(GetUniformLocation(p,"iced"),iceTime>0);Uniform1i(GetUniformLocation(p,"terrainTex"),4);Uniform1i(GetUniformLocation(p,"reliefOn"),relief&&playView&&!(fpsView&&p==modelP));Uniform4f(GetUniformLocation(p,"eyeW"),eyePos.x,eyePos.y,eyePos.z,fpsView?1.f:0.f);Uniform4f(GetUniformLocation(p,"orbit"),cs,sn,slope,scaleY);Uniform4f(GetUniformLocation(p,"view"),cam.x,cam.y,cw,-ch);
  Uniform4f(GetUniformLocation(p,"clk"),clockT,beat,fx?1:.15,metalFloor?1:0);
- if(p==modelP){Uniform1i(GetUniformLocation(p,"matTex"),7);Uniform1i(GetUniformLocation(p,"propTex"),9);for(int i=0;i<6;i++)Uniform4f(GetUniformLocation(p,("matMean["+to_string(i)+"]").c_str()),matMean[i][0],matMean[i][1],matMean[i][2],0);}if(p==floorP)Uniform1i(GetUniformLocation(p,"armor"),2);
+ if(p==modelP){Uniform1i(GetUniformLocation(p,"matTex"),7);Uniform1i(GetUniformLocation(p,"propTex"),9);Uniform1i(GetUniformLocation(p,"skinTex"),10);Uniform1i(GetUniformLocation(p,"skinUV"),11);Uniform1i(GetUniformLocation(p,"skinBase"),-1);for(int i=0;i<6;i++)Uniform4f(GetUniformLocation(p,("matMean["+to_string(i)+"]").c_str()),matMean[i][0],matMean[i][1],matMean[i][2],0);}if(p==floorP)Uniform1i(GetUniformLocation(p,"armor"),2);
  if(p==floorP)glDrawArrays(GL_TRIANGLES,0,3);}
  static vector<int> order;if(order.empty()){order={0,1,2,3,6,7,8,9,10};for(int k=11;k<meshes;k++)if(num[k])order.push_back(k);order.push_back(4);order.push_back(5);}
  for(int k:order){
@@ -2678,7 +2747,7 @@ void person(V p,float a,int id,float stride,float tilt=0,float seed=0,bool aslee
  hand+=gz*.048f-gu*(flash*.84f);
  if(weaponModels&&!weaponParts[gun].empty()){
  float L=weaponLen[gun];V o=hand-gu*(L*weaponGrip[gun])+gz*(L*weaponLift[gun]);V gv=cross(gz,gu);
- {V front=o+gu*L;for(auto& wp:weaponParts[gun])group[wp.k].push_back({front,gu*-L,gv*-L,gz*L,wp.color,0});}
+ {V front=o+gu*L;for(auto& wp:weaponParts[gun])group[wp.k].push_back({front,gu*-L,gv*-L,gz*L,wp.color,wp.kind});}
  len=L*(1-weaponGrip[gun]);hand+=gz*(L*weaponLift[gun]);
  if(gun==4)spot(hand+gu*len,.4f,kit.color,.6f);
  }else{
@@ -2966,7 +3035,7 @@ void lineup(){
   float a=pi*.5f+spin+clockT*.35f;V f=dir(a),sd=cross(Z,f);V ax=f*s,ay=sd*s,az=Z*s;
   float z0=gun?.5f:0.f;
   V o=(ax*((lo.x+hi.x)*.5f)+ay*((lo.y+hi.y)*.5f))*-1.f+Z*(z0-lo.z*s);
-  if(gun){for(auto& wp:weaponParts[i])group[wp.k].push_back({o,ax,ay,az,wp.color,0});}
+  if(gun){for(auto& wp:weaponParts[i])group[wp.k].push_back({o,ax,ay,az,wp.color,wp.kind});}
   else propAt(i,o,ax,ay,az);
   bottom=z0;top=z0+e.z*s;halfW=.7f;}
  // Frame the model: fit its height and width on screen, then centre it between the tabs and the name bar.
@@ -3474,7 +3543,7 @@ void hud(){
  else if(slotsOpen)txt(50,menuTop()-18,slotsOpen==1?L"СОХРАНИТЬ   /   выбери слот":L"ЗАГРУЗИТЬ   /   выбери слот",gold,3);
  txt(50,h-112,physical?L"P   Физика суставов   /   T в игре: тест трёх падений":L"P   Простое падение   /   T в игре: тест трёх падений",gold,3);
  txt(50,h-86,L"F11   Полный экран       Q   Эффекты       M   Звук",ivory,3);
- txt(50,h-52,L"BUILD  0.39    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
+ txt(50,h-52,L"BUILD  0.40    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
  }else{
  if(slotFlash>nowS())txt(640,200,slotNote,cyan,3);
  rect(19,18,325,98,ink,.84);txt(36,45,stage==CLUB?L"ОСМОТР":stage==BENCH?L"ТЕСТ   "+n(30-int(age))+L" с":L"DJ   /   "+n(kills)+L" KO",gold);
@@ -4372,7 +4441,7 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE,LPSTR args,int){
  SendMessage(win,WM_MOUSEWHEEL,MAKEWPARAM(0,120),0);if(galZoom<=1)return 218;
  action(VK_ESCAPE);if(showroom||stage!=MENU)return 219;
  render();hud();snap("gal_menu.bmp");
- log<<"gallery props "<<np<<" GL "<<glGetError()<<endl;return 0;}
+ log<<"gallery props "<<np<<" skinUV "<<skinUVTex<<" bases";for(int i=6;i<24;i++)log<<" "<<skinBase[i]<<"/"<<dancers[i].nv;log<<" guns "<<gunLayers<<" GL "<<glGetError()<<endl;return 0;}
  if(testing&&strstr(args,"--testlooks")){
  action('Y');for(int n:{4,5}){clip=n;pickLook=3;clockT=n==4?.23f:.57f;render();hud();snap(n==4?"climb.bmp":"roll.bmp");}action('0');if(pickLook!=10||clip!=0)return 12;
  for(int i:{10,1,4,7}){clip=i==10?0:i%4;clockT=.37f;pickLook=i;render();hud();snap("look"+to_string(i)+".bmp");}

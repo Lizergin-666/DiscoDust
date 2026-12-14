@@ -53,8 +53,8 @@ for s_,t_ in (('Left','l'),('Right','r')):
  DIRS[s_+'Toe_End']='ball_leaf_'+t_
  for f_ in ('Thumb','Index','Middle','Ring','Pinky'):DIRS[s_+'Hand'+f_+'4']=f_.lower()+'_04_leaf_'+t_
 PREF={'Hips':'Spine','Spine2':'Neck','LeftHand':'LeftHandMiddle1','RightHand':'RightHandMiddle1'}
-def body(female,bind):
- z=np.load(MESH/(BODY[female]+'.npz'))
+def body(female,bind,low=False):
+ z=np.load(MESH/((os.environ['BAKE_BODY_LOW'] if low and os.environ.get('BAKE_BODY_LOW') else BODY[female])+'.npz'))
  names=[re.sub(r'mixamorig[0-9]*:','',str(x)) for x in z['bones']];par=z['parent']
  H=z['head'].astype('f8');p=z['pos'].astype('f8')
  k=bind['Head'][1,3]/H[names.index('Head'),1];H*=k;p*=k   # match the rig's head height
@@ -83,7 +83,7 @@ for s_,t_ in (('Left','l'),('Right','r')):
 def model(female,low):
  d,buf=part('Superhero_'+('Female' if female else 'Male')+'_FullBody')
  bind=pose(d)
- z,names,par,H,p,BA=body(female,bind)
+ z,names,par,H,p,BA=body(female,bind,low)
  n=z['nor'].astype('f8');w=z['ww'].astype('f8');j=z['wj'].astype(int);col=np.clip(z['col'].astype('f8'),0,1)
  idx=[z['idx'].astype(np.int64)]
  # Regions: 1 skin, 2 shoes, 3 top, 5 bottoms, 6 hair; the game tints 3 and 5 per guest.
@@ -103,7 +103,7 @@ def model(female,low):
  detail=np.ones(len(p))
  for r_ in (3,5):detail[tag==r_]=lum[tag==r_]/max(ref[r_],.01)
  print('regions',{r_:int((tag==r_).sum()) for r_ in (1,2,3,5,6)},'skin',skin.round(2),'top',top.round(2),'bot',bot.round(2))
- if low:
+ if low and not os.environ.get('BAKE_BODY_LOW'):
   # Cluster the same rest mesh, preserving seams between limbs.
   cell=.055
   key=np.column_stack((np.rint(p/cell),np.where(tag==6,1,0),np.sign(p[:,0])*(p[:,1]<.97)))
@@ -117,6 +117,10 @@ def model(female,low):
   p=avg(p);n=avg(n);n/=np.maximum(np.linalg.norm(n,axis=1)[:,None],.001);col=avg(col);detail=avg(detail[:,None])[:,0]
   j=j[ref_];w=w[ref_];tag=tag[ref_]
   print('LOD',len(p),len(tri))
+ # Texture coordinates for the game (people_skin: u, v, texture index or -1), same vertex order.
+ with open('skin.bin','ab') as sk:
+  uvt=np.column_stack((z['uv'],z['tex'])) if 'uv' in z and len(z['uv'])==len(p) else np.column_stack((np.zeros((len(p),2)),-np.ones(len(p))))
+  sk.write(struct.pack('<i',len(p))+uvt.astype('<f4').tobytes())
  ids=np.concatenate(idx).astype('<u2')
  out.write(struct.pack('<ii',len(p),len(ids)));out.write(ids.tobytes())
  c5=np.rint(col*[31,63,31]).astype(int);c565=(c5[:,0]<<11)|(c5[:,1]<<5)|c5[:,2];c565=np.where(c565>32767,c565-65536,c565)

@@ -166,7 +166,7 @@ https://polyhaven.com/license
 Цвет и освещение создаёт игра.
 
 Сборка из каталога игры, MinGW-w64 и GL/glext.h
-g++ -std=c++17 -O3 -static -s -mwindows source/club.cpp -o DiscoMortis.exe -lopengl32 -lgdi32 -lwinmm -luser32
+g++ -std=c++17 -O3 -static -s -mwindows source/club.cpp -o DiscoMortis.exe -lopengl32 -lgdi32 -lwinmm -luser32 -lole32 -lwindowscodecs -luuid
 Готовые данные включены. Для повторной подготовки club.dat нужны Python,
 NumPy, два архива Standard с оригинальными именами в папке Downloads и тела Mixamo
 (Brian, Megan в FBX, T-pose), выгруженные через Blender:
