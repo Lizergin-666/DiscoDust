@@ -191,6 +191,33 @@ float cone(vec3 p){
  return 1.-smoothstep(9.,31.,length(q));
 }
 )";
+
+const string setCode=R"(
+uniform vec4 setL,setM;
+float setSeg(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h);}
+float setDigit(vec2 p,int n){int m=n==0?63:n==1?6:n==2?91:n==3?79:n==4?102:n==5?109:n==6?125:n==7?7:n==8?127:111;float d=1e3;
+ if((m&1)!=0)d=min(d,setSeg(p,vec2(0,2),vec2(1,2)));if((m&2)!=0)d=min(d,setSeg(p,vec2(1,2),vec2(1,1)));if((m&4)!=0)d=min(d,setSeg(p,vec2(1,1),vec2(1,0)));
+ if((m&8)!=0)d=min(d,setSeg(p,vec2(0,0),vec2(1,0)));if((m&16)!=0)d=min(d,setSeg(p,vec2(0,0),vec2(0,1)));if((m&32)!=0)d=min(d,setSeg(p,vec2(0,1),vec2(0,2)));
+ if((m&64)!=0)d=min(d,setSeg(p,vec2(0,1),vec2(1,1)));return d;}
+float setHash(vec2 i){return fract(sin(dot(i,vec2(127.1,311.7)))*43758.5);}
+float setNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(setHash(i),setHash(i+vec2(1,0)),f.x),mix(setHash(i+vec2(0,1)),setHash(i+vec2(1,1)),f.x),f.y);}
+// setL: darkness, countdown number (<0 none), ring phase, white flash. setM: smoke, spot radius, ring strength, time.
+vec3 setLight(vec3 c,vec3 w,bool flr){
+ if(setL.x<=0.&&setL.y<0.&&setL.w<=0.&&setM.x<=0.)return c;
+ float r=length(w.xy),spot=1.-smoothstep(setM.y,setM.y+2.5,r),ring=0.;
+ for(int i=0;i<3;i++){float R=40.*(1.-fract(setL.z+float(i)/3.)),b=(r-R)/1.4;ring+=exp(-b*b)*smoothstep(0.,5.,R-setM.y*.5);}
+ ring*=setM.z;
+ float low=flr?1.:1.-smoothstep(.2,2.4,w.z);
+ vec3 o=mix(c,c*(.035+1.25*spot+.9*ring*(.4+.6*low))+ring*low*vec3(.95,.2,.62)*.18,setL.x);
+ if(setL.y>=0.){int n=int(setL.y+.5);vec2 q=vec2(w.x,-w.y)/1.6+vec2(0.,1.);float d;
+  if(n>=10)d=min(setDigit(q+vec2(1.45,0.),n/10),setDigit(q-vec2(.45,0.),n-n/10*10));else d=setDigit(q+vec2(.5,0.),n);
+  o+=vec3(1.,.22,.5)*(exp(-d*d*80.)*1.6+exp(-d*d*6.)*.35)*(.6+.4*setL.x);}
+ if(setM.x>0.){float t=setM.w,nz=setNoise(w.xy*.22+vec2(t*.13,-t*.07))*.6+setNoise(w.xy*.6-vec2(t*.21,t*.05))*.4;
+  float f=setM.x*(flr?1.:1.-.7*smoothstep(0.,2.8,w.z))*(.15+1.25*nz*nz);
+  o=mix(o,vec3(.40,.35,.50)*(.45+1.1*spot+.6*ring),clamp(f,0.,.8));}
+ return o+setL.w*vec3(1.,.97,.92);}
+)";
 void initShadow(){
  depthProgram=program(R"(#version 330
  layout(location=0)in vec3 pos;
@@ -634,7 +661,7 @@ void setup(){
  floorP=program(R"(#version 330
 out vec2 uv;
 void main(){uv=vec2(gl_VertexID==1?3:-1,gl_VertexID==2?3:-1);gl_Position=vec4(uv,0,1);})",
-(string("#version 330\n")+shadowCode+R"(
+(string("#version 330\n")+shadowCode+setCode+R"(
 uniform mat4 ivp;uniform int fp;in vec2 uv;out vec4 frag;uniform vec4 lensA,lensB;uniform vec4 orbit;uniform vec4 view,clk;uniform int deep;uniform sampler2D armor,terrainTex;uniform int reliefOn;uniform int iced;
 float hash(vec2 p){vec3 k=fract(p.xyx*.1031);k+=dot(k,k.yzx+33.33);return fract((k.x+k.y)*k.z);}
 void main(){
@@ -695,7 +722,7 @@ void main(){
  a*=1.-.72*smoothstep(-.36,1.65,shade);
  }else if(lensB.w<.5)a*=1.-.52*smoothstep(-.15,1.85,shade);
  }}
- a*=1.-.66*djOcclusion(vec3(p,0));frag=vec4(a,1);
+ a*=1.-.66*djOcclusion(vec3(p,0));a=setLight(a,vec3(p,0.),true);frag=vec4(a,1);
 })").c_str());
  modelP=program(R"(#version 330
 uniform int revealDJ;
@@ -774,7 +801,7 @@ void main(){
  col=mix(col,matte*diffuse,fade);
  }
  }
-})",(string("#version 330\n")+shadowCode+R"(
+})",(string("#version 330\n")+shadowCode+setCode+R"(
 uniform int revealDJ;uniform int deep;flat in float paintMark;flat in vec3 root;uniform vec4 lensA,lensB;uniform vec4 orbit;flat in float fade;flat in int actor;uniform int reliefOn;uniform int iced;uniform sampler2D terrainTex;in vec3 world;in vec3 localPos;flat in float fabric;in vec3 col;in vec2 uv;flat in float mode;out vec4 frag;uniform vec4 eyeW;
 flat in float texL;uniform sampler2DArray matTex;uniform vec4 matMean[6];flat in float texP;in vec2 tuv2;uniform sampler2DArray propTex;flat in float texS;in vec2 suv;uniform sampler2DArray skinTex;uniform vec4 clk;
 float segD(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h);}
@@ -829,7 +856,7 @@ void main(){
  if(abs(s.y-fract(t*.4))<.02)c+=vec3(.2,.05,.1);}
  else{float v=sin(s.x*14.+t*1.3)+sin(s.y*9.-t*1.7)+sin((s.x+s.y)*11.+t)+sin(length(s-.5)*20.-t*2.);
  c=(.5+.5*cos(vec3(0.,2.,4.)+v*1.4+t*.5))*vec3(1.,.45,.95)*(.7+.5*clk.y);}
- frag=vec4(c*led*1.5+c*.07,1.);return;}
+ frag=vec4(setLight(c*led*1.5+c*.07,world,false),1.);return;}
  if(mode<0.)k=-mode*max(0.,1.-dot(uv,uv));
  if(mode>=3.&&mode<5.)k=(mode-3.)*pow(max(0.,1.-length(uv)),2.);
  if(mode>=5.&&mode<7.)k=(mode-5.)*max(0.,1.-abs(length(uv)-.94)*24.);
@@ -957,7 +984,7 @@ void main(){
  stain=max(stain,tail*(1.-smoothstep(.32,.49,abs(t.y))));
  vec3 dye=vec3(.34,.013,.033)*(.62+dot(albedo,vec3(.33,.57,.1)));
  albedo=mix(albedo,dye,stain*.9*(1.-.42*fade));}
- if(actor==2)albedo*=1.-.81*djOcclusion(world);frag=vec4(albedo,k);
+ if(actor==2)albedo*=1.-.81*djOcclusion(world);albedo=setLight(albedo,world,false);frag=vec4(albedo,k);
 })").c_str());
  GenVertexArrays(1,&vao);BindVertexArray(vao);
  vector<V>& verts=meshCPU;
@@ -1079,6 +1106,7 @@ void projectDJ(){
  BindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,width,height);BindVertexArray(vao);
  ActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_2D,maskTex);ActiveTexture(GL_TEXTURE0);
 }
+void setUniforms(GLuint p);
 void paint(){
  if(relief&&playView)uploadRelief();
  if(!boneRows.empty()){
@@ -1105,6 +1133,7 @@ void paint(){
  Uniform4f(GetUniformLocation(p,"dj"),djOrigin.x,djOrigin.y,djOrigin.z,(djShadow&&playView&&djFrame>=0)?1.f:0.f);
  Uniform1i(GetUniformLocation(p,"deep"),depthStyle&&relief&&playView);Uniform1i(GetUniformLocation(p,"iced"),iceTime>0);Uniform1i(GetUniformLocation(p,"terrainTex"),4);Uniform1i(GetUniformLocation(p,"reliefOn"),relief&&playView&&!(fpsView&&p==modelP));Uniform4f(GetUniformLocation(p,"eyeW"),eyePos.x,eyePos.y,eyePos.z,fpsView?1.f:0.f);Uniform4f(GetUniformLocation(p,"orbit"),cs,sn,slope,scaleY);Uniform4f(GetUniformLocation(p,"view"),cam.x,cam.y,cw,-ch);
  Uniform4f(GetUniformLocation(p,"clk"),clockT,beat,fx?1:.15,metalFloor?1:0);
+ setUniforms(p);
  if(p==modelP){Uniform1i(GetUniformLocation(p,"matTex"),7);Uniform1i(GetUniformLocation(p,"propTex"),9);Uniform1i(GetUniformLocation(p,"skinTex"),10);Uniform1i(GetUniformLocation(p,"skinUV"),11);Uniform1i(GetUniformLocation(p,"skinBase"),-1);for(int i=0;i<6;i++)Uniform4f(GetUniformLocation(p,("matMean["+to_string(i)+"]").c_str()),matMean[i][0],matMean[i][1],matMean[i][2],0);}if(p==floorP)Uniform1i(GetUniformLocation(p,"armor"),2);
  if(p==floorP)glDrawArrays(GL_TRIANGLES,0,3);}
  static vector<int> order;if(order.empty()){order={0,1,2,3,6,7,8,9,10};for(int k=11;k<meshes;k++)if(num[k])order.push_back(k);order.push_back(4);order.push_back(5);}
@@ -1144,7 +1173,7 @@ void gait(V move,float rise,float dt){
  playerLean+=(move*(.026f+.106f*max(0.f,forward)+.14f*up-.085f*down)-playerLean)*blend;
 }
 int kills=0,gun=0,countGoal=10,combo=0;V hero;
-struct Guest{V p,v;int type;float seed,angle;int life;float climb=0,pace=0,phase=0,roll=0,cool=0;V rollDir{};bool crouched=false;float paint=0,sole=-1,vertical=0,trip=0,mount=-1;int tripKind=0;};
+struct Guest{V p,v;int type;float seed,angle;int life;float climb=0,pace=0,phase=0,roll=0,cool=0;V rollDir{};bool crouched=false;float paint=0,sole=-1,vertical=0,trip=0,mount=-1;int tripKind=0;float air=0,airV=0,ut=0;int undead=0,door=-1;};
 struct Body{Guest g{};V v;float age=0,base=0,tilt=0,spin=0;int style=0;};
 struct Kit {const wchar_t* name;int color;float delay,speed,life,size;};
 constexpr Kit kits[]={
@@ -1400,7 +1429,11 @@ int guestFrame(int id,float seed){
  int motion=showroom?clip:stage==CLUB||stage==MENU?1:(id%3==0?3:2);
  const int starts[]={0,60,90,118,168,200},counts[]={60,30,28,20,32,36};
  return starts[motion]+int(fmodf(clockT*(motion?30:24)+abs(seed)*4,counts[motion]));}
+float twitch(const Guest& g){float h=sinf(floorf(clockT*9+g.seed*7)*12.9898f+g.seed*78.2f)*43758.5f;return h-floorf(h);}
 int bodyFrame(const Guest& g){
+ if(g.undead==1){int f=int(sat((g.ut-.9f)/2.6f)*35);if(twitch(g)>.6f)f=max(0,f-5);return STANDF+f;}
+ if(g.undead==2){float t=clockT-(twitch(g)>.55f?.18f:0.f);return 60+int(fmodf(t*24+abs(g.seed)*4,30.f));}
+ if(g.air>0)return TRIPF+9;
  if(stage!=RIDGE&&stage!=FIGHT)return guestFrame(g.type,g.seed);
  if(g.roll>0)return 200+clamp(int((1-g.roll/.78f)*36),0,35);
  if(g.trip>0){float el=TRIPT-g.trip;int f0=g.tripKind?SLIPF:TRIPF,n0=g.tripKind?28:30;
@@ -1582,16 +1615,140 @@ void knock(int i,V push,int style){
  if(physical&&active.size()<72){drop(g,push,style);return;}
  if(falls.size()>=32){land(falls.front());falls.erase(falls.begin());}
  Body b;b.g=g;b.g.p.z=standing(g);b.style=style;b.v=push+Z*(style==4?5.7f:style==2?.31f*push.len():style==3?-1.2f:.6f);b.spin=rnd(-2.3,2.3);b.g.angle=atan2f(push.y,push.x);falls.push_back(b);}
+void toss(Guest g,V push,float up){
+ if(falls.size()>=48){land(falls.front());falls.erase(falls.begin());}
+ Body b;b.g=g;b.style=2;b.v=push+Z*up;b.spin=rnd(-3,3);falls.push_back(b);}
 // 0.38: portals the crowd runs out of (left and right walls, far wall).
+float portalFill[8]={};bool shovelOn=false;float scoopT=-1,equipT=0;int scoopTotal=0;
 const V portalAt[8]={{-34.6f,-14,0},{-34.6f,0,0},{-34.6f,14,0},{34.6f,-14,0},{34.6f,0,0},{34.6f,14,0},{-15,25.8f,0},{15,25.8f,0}};
 void addGuest(bool inside=false){
  int edge=rng()%3,look=rng()%10;V p;
  if(inside)p={rnd(-15,15),rnd(-20,1),0};
- else{const V& q=portalAt[rng()%8];p=q+V{q.x>0?-1.2f:q.x<0?1.2f:rnd(-1.5,1.5),q.y>20?-1.2f:rnd(-1.4,1.4),0};}
+ int door=-1;
+ if(!inside){door=rng()%8;if(stage!=RIDGE){for(int k=0;k<10&&rnd()<portalFill[door];k++)door=rng()%8;if(rnd()<portalFill[door])return;}
+ const V& q=portalAt[door];p=q+V{q.x>0?-1.2f:q.x<0?1.2f:rnd(-1.5,1.5),q.y>20?-1.2f:rnd(-1.4,1.4),0};}
  if(stage==RIDGE&&!inside){float best=1e9;V w{};for(auto& q:portalAt)if(q.x*side()>0&&fabsf(q.y-hero.y)<best){best=fabsf(q.y-hero.y);w=q;}
  p={side()*33.f,clamp(w.y+rnd(-1.4,1.4),-21.5f,21.5f)};}
  guests.push_back({p,{},look,rnd(0,6.28),rnd(0,6.28),look==0?3:1});
+ if(door>=0&&stage!=RIDGE&&portalFill[door]>.3f){auto& g=guests.back();g.door=door;g.ut=portalFill[door]>=.7f?10.f:3.5f*portalFill[door];
+ if(portalFill[door]>=.7f)for(auto& o:guests)if(&o!=&g&&o.door==door&&o.ut>0){g.ut+=o.ut;}}
 }
+// Plug: mass of bodies in a 3 m circle at each portal mouth; 60 bodies fill it.
+V portalMouth(int i){const V& q=portalAt[i];return q+(q.x>0?V{-1.6f,0,0}:q.x<0?V{1.6f,0,0}:V{0,-1.6f,0});}
+void updatePortals(){
+ for(int i=0;i<8;i++){V m=portalMouth(i);float sum=0;
+ int cx=int((m.x+36)*1.25f),cy=int((m.y+27)*1.25f);
+ for(int j=max(0,cy-4);j<=min(NY-1,cy+4);j++)for(int k=max(0,cx-4);k<=min(NX-1,cx+4);k++){
+ V c{(k+.5f)*.8f-36,(j+.5f)*.8f-27,0};if(V{c.x-m.x,c.y-m.y,0}.len()<=3)sum+=terrain[j*NX+k].layers;}
+ portalFill[i]=sat(sum/60.f);}}
+// 7: a zombie that breaks out shoves one body of the plug out into the hall.
+void toss(Guest g,V push,float up);
+void breakOut(int door){V m=portalMouth(door);int k=cell(m);
+ for(int t=0;t<9&&terrain[k].frozen.empty();t++)k=cell(m+V{rnd(-2,2),rnd(-2,2),0});
+ auto& c=terrain[k];if(c.frozen.empty())return;RestPose r=c.frozen.back();c.frozen.pop_back();if(--c.layers)buried--;c.h=layerHeight(c.layers);invalidate(k);
+ V out=(V{0,0,0}-m);out.z=0;out=out.unit();Guest g{};g.p={r.p.x,r.p.y,.2f};g.type=r.type;g.seed=r.seed;g.angle=rnd(0,6.28f);toss(g,out*3.f,2.f);}
+int sealedPortals(){int n=0;for(float f:portalFill)n+=f>=1;return n;}
+// The shovel takes up to five top bodies in front of the hero and throws them about four metres ahead.
+void toss(Guest g,V push,float up);
+int scoop(){
+ V u=dir(aim),l=cross(Z,u);int taken=0;
+ for(;taken<5;taken++){
+ int bk=-1,bi=-1;float bz=-1;
+ int cx=clamp(int((hero.x+36)*1.25f),0,NX-1),cy=clamp(int((hero.y+27)*1.25f),0,NY-1);
+ for(int j=max(0,cy-3);j<=min(NY-1,cy+3);j++)for(int i=max(0,cx-3);i<=min(NX-1,cx+3);i++){auto& c=terrain[j*NX+i];
+ for(int r=0;r<int(c.frozen.size());r++){V d=c.frozen[r].p-hero;d.z=0;float f=dot3(d,u),s=fabsf(dot3(d,l));
+ float dd=sqrtf(f*f+s*s);if(dd>1.6f||f<dd*cosf(50*pi/180))continue;if(c.frozen[r].rig.hi.z>bz){bz=c.frozen[r].rig.hi.z;bk=j*NX+i;bi=r;}}}
+ if(bk<0)break;
+ auto& c=terrain[bk];RestPose r=c.frozen[bi];c.frozen.erase(c.frozen.begin()+bi);if(--c.layers)buried--;
+ if(stage!=RIDGE)c.h=layerHeight(c.layers);else{c.h=0;for(auto& q:c.frozen)if(q.rig.hi.z>c.h){c.h=q.rig.hi.z;c.top.g={q.p,{},q.type,q.seed,q.yaw,1};}}
+ invalidate(bk);
+ Guest g{};g.p={r.p.x,r.p.y,max(.1f,r.rig.lo.z)};g.type=r.type;g.seed=r.seed;g.angle=aim+rnd(-.5f,.5f);g.paint=r.rig.paint;
+ toss(g,u*rnd(6.6f,7.6f)+l*rnd(-.8f,.8f),rnd(2.f,2.6f));}
+ for(auto& e:guests){if(e.undead||e.air>0)continue;V d=e.p-hero;d.z=0;float f=dot3(d,u),dd=d.len();
+ if(dd<=1.6f&&f>=dd*cosf(50*pi/180)){V p=e.p+u*1.5f;p.x=clamp(p.x,-35.f,35.f);p.y=clamp(p.y,-25.f,26.f);e.p=p;e.ut=max(e.ut,.5f);}}
+ scoopTotal+=taken;return taken;}
+
+// 0.41: the set follows the track audio/tracks/set1.mp3. Times measured on the master: drop 0:30.49, second wave 1:30.74 (crash),
+// break 2:01.47 (bass stops), second drop 3:33.35, end of the music 5:04.4.
+namespace cueT{constexpr float DROP1=30.49f,WAVE2=90.74f,FALL=121.47f,RISE=140.f,SMOKE=190.f,LIFT=205.f,SOUL=213.35f,FINISH=304.4f;}
+bool setOn=false,setAudio=false,setOpen=false;float setT=0,setPrev=0,setRingPh=0,setPend=0,setRiseAcc=0;
+float setU[8]={0,-1,0,0,0,5,0,0};
+float ease01(float x){x=sat(x);return x*x*(3-2*x);}
+wstring trackPath(){wchar_t p[MAX_PATH];GetModuleFileNameW(nullptr,p,MAX_PATH);wstring d(p);return d.substr(0,d.find_last_of(L"\\")+1)+L"audio\\tracks\\set1.mp3";}
+void setHalt(){if(setAudio){mciSendStringW(L"pause set1",nullptr,0,nullptr);setAudio=false;}}
+void setPlay(){
+ if(!setOpen){wstring c=L"open \""+trackPath()+L"\" type mpegvideo alias set1";
+ if(mciSendStringW(c.c_str(),nullptr,0,nullptr)!=0)return;
+ mciSendStringW(L"set set1 time format milliseconds",nullptr,0,nullptr);setOpen=true;}
+ wstring c=L"play set1 from "+to_wstring(int(setT*1000));setAudio=mciSendStringW(c.c_str(),nullptr,0,nullptr)==0;}
+// Two thirds of a wave drop from the ceiling onto the floor, the rest run out of the portals.
+void setSpawn(int n){
+ for(int i=0;i<n&&guests.size()<520;i++){if(i%3==2){addGuest();continue;}addGuest(true);auto& g=guests.back();
+ V q{};for(int k=0;k<10;k++){q={rnd(-31,31),rnd(-21,23),0};if(V{q.x-hero.x,q.y-hero.y,0}.len()>7)break;}
+ g.p=q;g.air=rnd(5.5f,9.5f);g.airV=-rnd(0,3);}}
+// The top body of a random pile leaves the heap and becomes a guest again.
+bool raiseCorpse(int state){
+ for(int tries=0;tries<400;tries++){
+ int k=rng()%(NX*NY);auto& c=terrain[k];if(!c.layers||c.frozen.empty())continue;
+ int at=0;for(int j=1;j<int(c.frozen.size());j++)if(c.frozen[j].rig.hi.z>c.frozen[at].rig.hi.z)at=j;
+ RestPose r=c.frozen[at];c.frozen.erase(c.frozen.begin()+at);
+ if(--c.layers)buried--;
+ if(stage!=RIDGE)c.h=layerHeight(c.layers);else{c.h=0;for(auto& q:c.frozen)if(q.rig.hi.z>c.h){c.h=q.rig.hi.z;c.top.g={q.p,{},q.type,q.seed,q.yaw,1};}}
+ invalidate(k);
+ Guest g{};g.p={r.p.x,r.p.y,0};g.type=r.type;g.seed=r.seed;g.angle=r.yaw;g.life=r.type==0?3:1;g.undead=state;
+ guests.push_back(g);burst(V{r.p.x,r.p.y,r.rig.hi.z+.1f},0xe8dcc8,7);
+ return true;}
+ return false;}
+int undeadCount(int state){int n=0;for(auto& g:guests)n+=state?g.undead==state:g.undead!=0;return n;}
+void setTick(float dt){
+ using namespace cueT;
+ setPrev=setT;
+ if(setAudio){wchar_t b[64]={};float m=-1;if(mciSendStringW(L"status set1 position",b,64,nullptr)==0)m=float(_wtof(b))/1000.f;setT=m>0?m:setT+dt;}
+ else setT+=dt;
+ if(setT<setPrev)setPrev=setT;
+ float t=setT;auto hit=[&](float c){return setPrev<c&&t>=c;};
+ setRingPh+=dt*(t<DROP1?.3f+.9f*sat(t/DROP1)*sat(t/DROP1):(t>WAVE2-10&&t<WAVE2)?.9f:.35f);
+ if(hit(DROP1)){setPend+=170;cue(36,1);shakeAmp=min(1.3f,shakeAmp+.8f);}
+ if(hit(WAVE2)){setPend+=260;cue(36,1);shakeAmp=min(1.3f,shakeAmp+.8f);}
+ // 2:02: the bass stops and everybody drops dead where they stand.
+ if(hit(FALL)){setPend=0;while(!guests.empty())knock(int(guests.size())-1,dir(rnd(0,6.28f))*1.2f,1);cue(44,1);}
+ // 3:25: everybody who got up, plus fresh bodies from the piles, is lifted like a puppet.
+ if(hit(LIFT)){for(auto& g:guests)if(g.undead){g.undead=3;g.ut=0;}
+ for(int n=undeadCount(3);n<200;n++)if(!raiseCorpse(3))break;cue(5,.9f);}
+ // 3:33: the soul flash, then they drop and run again.
+ if(hit(SOUL)){for(auto& g:guests)if(g.undead==3){V c=g.p+Z*(standing(g)+g.air+1.3f);
+ glows.push_back({c,0,1.1f,4.2f,0xfff6e0,.85f});burst(c,0xfff6e0,4);g.undead=0;g.airV=0;g.ut=0;}
+ setPend+=120;cue(41,1);cue(6,1);shakeAmp=min(1.3f,shakeAmp+1.f);}
+ if(!crowdStop){
+ float rate=(t>DROP1+2&&t<75)?3.f:(t>WAVE2+2&&t<FALL-3)?5.f:(t>SOUL+3&&t<FINISH-4)?6.f:0.f;
+ spawnCD-=dt;if(rate>0&&spawnCD<=0&&guests.size()<500){addGuest();spawnCD=1/rate;}
+ if(setPend>=1){int k=min(int(setPend),max(1,int(dt*160)));setSpawn(k);setPend-=k;}
+ if(t>RISE&&t<LIFT){float k=sat((t-RISE)/(LIFT-RISE));setRiseAcc+=dt*(.3f+5.f*k*k);
+ int up=undeadCount(0);while(setRiseAcc>=1){setRiseAcc-=1;if(up<200&&raiseCorpse(1))up++;}}}
+ for(auto& g:guests){
+ if(g.air>0&&g.undead!=3){g.airV-=22*dt;g.air+=g.airV*dt;if(g.air<=0){g.air=0;g.airV=0;}}
+ if(!g.undead)continue;
+ g.ut+=dt;g.v={};
+ if(g.undead==1&&g.ut>3.4f){g.undead=2;g.ut=0;}
+ if(g.undead==3){float goal=1.3f+2.2f*ease01((t-LIFT)/7.f)+.25f*sinf(clockT*1.7f+g.seed*3);
+ g.air+=(goal-g.air)*min(1.f,dt*1.2f);g.angle+=dt*.25f*(g.seed>3?1:-1);}}
+ if(t>LIFT&&t<SOUL)shakeAmp=max(shakeAmp,.1f+.25f*sat((t-LIFT)/8));
+ // Light: x darkness, y countdown, z ring phase, w flash; then smoke, spot radius, ring strength, time.
+ float dark=0,count=-1,flash=0,smoke=0,ring=0,spotR=4.5f;
+ auto strobe=[&](float a){return fmodf((t-a)*13,1.f)<.45f?.85f:0.f;};
+ if(t<DROP1){dark=.93f*ease01(t/9);count=min(30.f,ceilf(DROP1-t));ring=1;spotR=6.5f-2.5f*sat(t/DROP1);}
+ else if(t<DROP1+1.3f)flash=strobe(DROP1);
+ if(t>WAVE2-10&&t<WAVE2){dark=.62f*sat((t-WAVE2+10)/2);count=ceilf(WAVE2-t);ring=.8f;}
+ else if(t>=WAVE2&&t<WAVE2+1.3f)flash=strobe(WAVE2);
+ if(t>=FALL&&t<SOUL){dark=.42f*sat((t-FALL)/3)+.2f*sat((t-RISE)/(LIFT-RISE));if(t>LIFT){dark=.55f;ring=.6f;spotR=7;}}
+ if(t>=SMOKE&&t<SOUL+10)smoke=.75f*sat((t-SMOKE)/8)*(t>SOUL?1-sat((t-SOUL)/8):1.f);
+ if(t>=SOUL&&t<SOUL+1.f)flash=.55f*expf(-(t-SOUL)*5.f);
+ float u[8]={dark,count,setRingPh,flash,smoke,spotR,ring,clockT};memcpy(setU,u,sizeof u);}
+void setUniforms(GLuint p){bool on=setOn&&stage==FIGHT&&playView;Uniform4f(GetUniformLocation(p,"setL"),on?setU[0]:0,on?setU[1]:-1,setU[2],on?setU[3]:0);
+ Uniform4f(GetUniformLocation(p,"setM"),on?setU[4]:0,setU[5],setU[6],setU[7]);}
+void beginMode(Stage s);void music();
+void startSet(){beginMode(FIGHT);guests.clear();setOn=true;setT=setPrev=setRingPh=setPend=setRiseAcc=0;spawnCD=0;
+ float u[8]={0,30,0,0,0,6.5f,1,0};memcpy(setU,u,sizeof u);music();}
 vector<double> samples;string gpu;float meanFPS=0,p99=0,fps=0;int benchW=0,benchH=0;bool benchFX;
 // Each lane carries the count of the full stack, with explicit poses on its surface.
 struct Load {int count=0;array<Body,9> poses{};};
@@ -1692,7 +1849,7 @@ void shovel(float dt){
  }}
  if(cleanX>=36){removed+=pushed;pushed=0;for(auto& l:load)l=Load{};}
 }
-void reset(Stage s){edgeCells.clear();fill(begin(queuedCell),end(queuedCell),false);wakeCount=0;edgeTurn=turnRate=trackZ=trackSpeed=footSpeed=paceDJ=0;crowdStop=false;drawer=false;dragLens=-1;glide={};invDist=0;resetRun();showroom=false;freezeScene=false;
+void reset(Stage s){setOn=false;shovelOn=false;scoopT=-1;scoopTotal=0;for(float& f:portalFill)f=0;setHalt();edgeCells.clear();fill(begin(queuedCell),end(queuedCell),false);wakeCount=0;edgeTurn=turnRate=trackZ=trackSpeed=footSpeed=paceDJ=0;crowdStop=false;drawer=false;dragLens=-1;glide={};invDist=0;resetRun();showroom=false;freezeScene=false;
  lift=liftRate=mapLift=mapRate=0;active.clear();pairs.clear();maxLive=0;physicsMS=0;physicsCount=0;lab=false;sideView=false;demoIndex=0;demoWait=0;
  clearLoad();slide.clear();fill(begin(dirty),end(dirty),true);rebuild=true;
  if(s==BENCH)rng.seed(666);stage=s;pauseGame=false;held=false;autoFire=false;overview=false;age=clockT=kills=gun=buried=0;hp=100;
@@ -2256,7 +2413,7 @@ void goreTick(float dt){
  if(q.age>40){potions[i]=potions.back();potions.pop_back();}}
  if(!runMode())return;
  // The Kärcher comes by itself once a minute, straight along the hero's row.
- if(cleanX>=36&&!crowdStop){karcherT+=dt;if(karcherT>=60){karcherT=0;cleanCD=0;clean();}}
+ if(cleanX>=36&&!crowdStop&&!setOn){karcherT+=dt;if(karcherT>=60){karcherT=0;cleanCD=0;clean();}}
  if(cleanX<36){
  auto inStrip=[&](V q,float back,float front){return fabsf(q.y-cleanY)<3.6f&&q.x>cleanX-back&&q.x<cleanX+front;};
  for(int i=int(gore.size())-1;i>=0;--i)if(inStrip(gore[i].p,.4f,2.2f)){gore[i]=gore.back();gore.pop_back();}
@@ -2312,8 +2469,9 @@ void step(float dt){profT=Clock::now();
  spawnCD-=dt;
  if((akMode()||(waveAge>=0&&waveAge<26))&&spawnCD<=0&&guests.size()<(akMode()?1000u:500u)){addGuest();spawnCD=1.f/(akMode()?16.8f:8.4f);}
  }
- else if(stage==FIGHT){spawnCD-=dt;if(spawnCD<=0&&guests.size()<(akMode()?1000u:500u)){addGuest();spawnCD=(akMode()?.5f:1.f)/min(18.f,2.5f+age*.077f);}}
+ else if(stage==FIGHT){if(!setOn)spawnCD-=dt;if(!setOn)if(spawnCD<=0&&guests.size()<(akMode()?1000u:500u)){addGuest();spawnCD=(akMode()?.5f:1.f)/min(18.f,2.5f+age*.077f);}}
  else while(int(guests.size())<countGoal)addGuest(true);}
+ if(setOn&&stage==FIGHT)setTick(dt);
  advanceFX(dt);dashCD-=dt;fireCD-=dt;inv-=dt;cleanCD-=dt;
  aimPitch+=(aimPitchGoal-aimPitch)*(1-expf(-dt*12));
  if(runMode()||stage==CLUB){
@@ -2326,7 +2484,7 @@ void step(float dt){profT=Clock::now();
  auto& g=guests[rng()%guests.size()];
  if(int(abs(g.seed)*1000)%5<2){float d=(g.p-hero).len();float gain=.95f*powf(sat(1-d/32.f),2.f);
  if(gain>.04f)cue(24+int(abs(g.seed)*7919)%10,gain);}}}
- PROF(0);if(runMode()||stage==CLUB)updateSurface();PROF(1);
+ PROF(0);if(runMode()||stage==CLUB)updateSurface();if(runMode())updatePortals();PROF(1);
  V move=stage==BENCH?V{}:walk();float h=ground(hero);heroSpeed=move.len()*7.6f*altitude(h);
  if(stage==RIDGE||stage==FIGHT||stage==CLUB){
  float rise=(pathHeight(hero+move*.66f)-pathHeight(hero-move*.30f))*.67f;
@@ -2402,7 +2560,9 @@ void step(float dt){profT=Clock::now();
  V u=delta.unit();float reach=aimMode==0&&!hoverOn?30.f:delta.len(),t=.2f;
  for(;t<reach-.15f;t+=.1f){V q=hand+u*t;if(q.z<pathHeight(q)-.05f)break;}
  laserA=hand;laserB=hand+u*min(t,reach);}
- if((held||(autoFire&&(fpsView?aimLock:best<(stage==RIDGE?8.4f:26.f))))&&fireCD<=0&&stage!=BENCH){
+ if(shovelOn&&runMode()){float was=scoopT;equipT-=dt;if(scoopT<0&&held&&equipT<=0){scoopT=0;cue(45,.7f);}
+ if(scoopT>=0){scoopT+=dt;if(was<.25f&&scoopT>=.25f&&scoop())cue(47,.8f);if(scoopT>.6f)scoopT=-1;}}
+ if(!shovelOn&&(held||(autoFire&&(fpsView?aimLock:best<(stage==RIDGE?8.4f:26.f))))&&fireCD<=0&&stage!=BENCH){
  fireKit(hand,delta);
  }
  pickups(dt);PROF(2);
@@ -2410,9 +2570,10 @@ void step(float dt){profT=Clock::now();
  static int head[80*64],link[4096];static float mountTo[4096];fill(begin(head),end(head),-1);
  auto wantsUp=[&](const Guest& e){return e.trip<=0&&e.roll<=0&&(e.climb>.55f||((hero-e.p).len()<6.f&&foot-standing(e)>.9f));};
  for(int i=0;i<int(guests.size());i++){
- auto& e=guests[i];mountTo[i]=-1;if(i>=4096||crowdStop||ice>0)continue;V d=hero-e.p;float dist=d.len();
+ auto& e=guests[i];mountTo[i]=-1;if(i>=4096||crowdStop||ice>0||e.undead||e.air>0)continue;V d=hero-e.p;float dist=d.len();
  if(stage==FIGHT||stage==RIDGE){
  e.v=d.unit()*((e.type==0?2.15f:3.1f+.19f*e.type)*min(1.27f,1+age*.002f)*(akMode()?1.5f:1.f));
+ if(e.ut>0&&!e.undead){e.ut-=dt;e.v=e.v*(e.door>=0?.1f:.05f);if(e.ut<=0&&e.door>=0){breakOut(e.door);e.door=-1;}}
  if(stage==RIDGE||stage==FIGHT){
  float base=stage==RIDGE?4.55f*(akMode()?1.5f:1.f):e.v.len();slopeMotion(e,d.unit(),base,dt);}
  if(e.mount>0)e.v=e.v*.45f;
@@ -2509,6 +2670,17 @@ void step(float dt){profT=Clock::now();
 
 
 const int looks[]={0xfa73a7,0xadc9fa,0x251f35,0xffc026,0x8f38fa,0x76f199,0xf83e38,0xfaf5ea,0x237afa,0x713bad};
+// Exorcist lift: back arched, head thrown back, arms and legs hanging like a puppet's; the shake grows toward the soul flash.
+Skeleton hangPose(const Guest& g){
+ float h=standing(g)+g.air,sh=.012f+.05f*sat((setT-cueT::LIFT)/8.f);
+ V u=dir(g.angle),lat=cross(Z,u);float back=.42f+.06f*sinf(clockT*1.3f+g.seed),hb=back+.55f;
+ V up=(Z*cosf(back)-u*sinf(back)).unit(),pel=g.p+Z*(h+1.f);
+ Skeleton r;auto& x=r.x;x[0]=pel;x[1]=pel+up*.55f;x[2]=x[1]+(Z*cosf(hb)-u*sinf(hb))*.333f;
+ for(int i=0;i<2;i++){float j=i?1.f:-1.f,sw=.06f*sinf(clockT*1.1f+g.seed+i);
+ x[3+i]=x[1]+lat*(j*.254f)-up*.02f;x[5+i]=x[3+i]-Z*.29f+lat*(j*.03f)+u*sw;x[7+i]=x[5+i]-Z*.27f+u*(sw*1.4f);
+ x[9+i]=pel+lat*(j*.144f);x[11+i]=x[9+i]-Z*.39f+u*(.05f+j*.02f);x[13+i]=x[11+i]-Z*.394f-u*.06f;}
+ for(int i=0;i<15;i++){float a=clockT*31+i*1.7f+g.seed*5;x[i]+=V{sinf(a),cosf(a*1.3f),sinf(a*.7f)}*sh;}
+ extents(r);r.paint=g.paint;return r;}
 // At rest a limb can extend across a cell border. Sample the drawn geometry,
  // not just the centre of the coarse gameplay column.
 constexpr int SUB=16,SW=NX*SUB,SH=NY*SUB;
@@ -2745,7 +2917,13 @@ void person(V p,float a,int id,float stride,float tilt=0,float seed=0,bool aslee
  float len=gun==0?.47f:gun==1?.92f:gun==2?.9f:gun==3?1.1f:gun==4?.82f:.71f;
  float wide=gun==3?.145f:gun>=4?.12f:.078f;
  hand+=gz*.048f-gu*(flash*.84f);
- if(weaponModels&&!weaponParts[gun].empty()){
+ if(shovelOn&&runMode()){V w=cross(Z,u).unit(),fu=V{u.x,u.y,0}.unit();float t=scoopT<0?0.f:scoopT;
+ float reach=1.15f+(t<.25f?.3f*t/.25f:.3f*(1-sat((t-.25f)/.35f))),lift=t<.25f?-.05f*t/.25f:1.25f*sinf(pi*sat((t-.25f)/.35f));
+ V B=V{hero.x,hero.y,foot}+fu*reach+Z*(.1f+lift);float bp=t<.25f?-.12f:.9f*sinf(pi*sat((t-.25f)/.35f));
+ V a=(fu*cosf(bp)+Z*sinf(bp)),c=(Z*cosf(bp)-fu*sinf(bp));
+ rod(hand,B-a*.2f+c*.05f,.024f,0x5a3f2a,0);
+ add(1,B,a*.24f,w*.34f,c*.018f,0xff7a1a,0);add(1,B-a*.23f+c*.06f,a*.02f,w*.34f,c*.07f,0xd85c0e,0);}
+ else if(weaponModels&&!weaponParts[gun].empty()){
  float L=weaponLen[gun];V o=hand-gu*(L*weaponGrip[gun])+gz*(L*weaponLift[gun]);V gv=cross(gz,gu);
  {V front=o+gu*L;for(auto& wp:weaponParts[gun])group[wp.k].push_back({front,gu*-L,gv*-L,gz*L,wp.color,wp.kind});}
  len=L*(1-weaponGrip[gun]);hand+=gz*(L*weaponLift[gun]);
@@ -2985,7 +3163,9 @@ void decor(){
  if(propsOk){int pt=propId("portal");
  for(int i=0;i<8;i++){const V& q=portalAt[i];if(!visible(q,6))continue;float yaw=i<3?0.f:i<6?pi:-pi*.5f;
  propYaw(pt,q,yaw+pi*.5f,1.f);float pulse=.55f+.45f*sinf(clockT*3+i);
- spot(q+Z*1.6f+V{q.x>0?-.8f:q.x<0?.8f:0,q.y>20?-.8f:0,0},2.6f,i%2?0x5cff3a:0xa040ff,.6f+.5f*pulse);}}
+ float fill=runMode()&&stage!=RIDGE?portalFill[i]:0.f;
+ spot(q+Z*1.6f+V{q.x>0?-.8f:q.x<0?.8f:0,q.y>20?-.8f:0,0},2.6f,i%2?0x5cff3a:0xa040ff,(.6f+.5f*pulse)*(1-.85f*fill));
+ if(fill>.05f)spot(q+V{q.x>0?-2.2f:q.x<0?2.2f:0,q.y>20?-2.2f:0,0}+Z*(ground(q)+.1f),1.5f,fill>=1?0x46ff8c:0xff4060,.2f+.35f*fill);}}
  if(propsOk)for(int s=-1;s<=1;s++){V c={s*20.5f,-27.9f,4.45f};if(!visible(c,10))continue;
  // LED wall: three screens behind the bar (spectrum, kill counter, plasma).
  box(c-Y*.12f,9.75f,.1f,2.15f,0x0b0a12,2);box(c-Y*.02f+Z*2.12f,9.8f,.06f,.05f,gold,1);box(c-Y*.02f-Z*2.12f,9.8f,.06f,.05f,gold,1);
@@ -3221,8 +3401,9 @@ void render(){invDist=0;axes(!lab&&!showroom&&(runMode()||stage==CLUB));iceTime=
  for(auto& b:active)if(visible(b.s.x[0]))drawRig(b.s,b.look);
  for(auto& b:falls)if(visible(b.g.p))person(b.g.p,b.g.angle,b.g.type,.43f,b.tilt,b.g.seed,b.tilt>=1.5f,false,-1,b.g.paint);
  for(auto& g:guests)if(!hideGuests&&visible(g.p+Z*standing(g))){
- float s=sinf(clockT*((stage==FIGHT||stage==RIDGE)?12:6.91)+g.seed);
- person(g.p+Z*(standing(g)+((stage==FIGHT||stage==RIDGE)?0:.13f*abs(s))),g.angle,g.type,s,.94f*g.climb,g.seed,false,true,bodyFrame(g),g.paint);
+ if(g.undead==3){rigMesh(hangPose(g),g.type,looks[g.type]);spot(g.p+Z*(standing(g)+.04f),.95f+.25f*sat((setT-cueT::LIFT)/8),0xbfe2ff,.35f+.5f*sat((setT-cueT::LIFT)/8));continue;}
+ float s=sinf(clockT*((stage==FIGHT||stage==RIDGE)?12:6.91)+g.seed),jerk=g.undead&&twitch(g)>.7f?(twitch(g)-.85f)*1.8f:0.f;
+ person(g.p+Z*(standing(g)+g.air+((stage==FIGHT||stage==RIDGE)?0:.13f*abs(s))),g.angle+jerk,g.type,s,.94f*g.climb,g.seed,false,true,bodyFrame(g),g.paint);
  if(ice>0){V base=g.p+Z*(standing(g)+.06f);
  for(int j=0;j<4;j++){V a=base+dir(j*1.57f)*.41f;
  add(3,a+Z*.44f,X*.18f,Y*.19f,Z*(.56f+.16f*(j%2)),j%2?0x4599db:0x91eaff,2);}}}
@@ -3486,6 +3667,7 @@ void drawSettings(){
 }
 bool panel();
 void hud(){
+ if(setAudio&&(!setOn||stage!=FIGHT||pauseGame))setHalt();
  glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(0,width/sz,height/sz,0,-1,1);glMatrixMode(GL_MODELVIEW);glLoadIdentity();
  float w=width/sz,h=height/sz;
  if(choosing){showChoice(w,h);return;}
@@ -3542,11 +3724,14 @@ void hud(){
  if(slotFlash>nowS())txt(50,menuTop()-18,slotNote,cyan,3);
  else if(slotsOpen)txt(50,menuTop()-18,slotsOpen==1?L"СОХРАНИТЬ   /   выбери слот":L"ЗАГРУЗИТЬ   /   выбери слот",gold,3);
  txt(50,h-112,physical?L"P   Физика суставов   /   T в игре: тест трёх падений":L"P   Простое падение   /   T в игре: тест трёх падений",gold,3);
- txt(50,h-86,L"F11   Полный экран       Q   Эффекты       M   Звук",ivory,3);
- txt(50,h-52,L"BUILD  0.40    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
+ txt(50,h-86,L"F11   Полный экран       F9   Эффекты       M   Звук",ivory,3);
+ txt(50,h-52,L"BUILD  0.41    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
  }else{
  if(slotFlash>nowS())txt(640,200,slotNote,cyan,3);
  rect(19,18,325,98,ink,.84);txt(36,45,stage==CLUB?L"ОСМОТР":stage==BENCH?L"ТЕСТ   "+n(30-int(age))+L" с":L"DJ   /   "+n(kills)+L" KO",gold);
+ if(setOn&&stage==FIGHT){using namespace cueT;int sec=int(setT);float t=setT;
+ const wchar_t* ph=t<DROP1?L"Свет гаснет":t<FALL?L"Волна":t<RISE?L"Тишина   /   собери оружие":t<LIFT?L"Мёртвые встают":t<SOUL?L"Их поднимает":t<FINISH?L"Второй дроп":L"Трек закончился";
+ rect(w*.5f-170,18,340,56,ink,.84);txt(w*.5f-152,42,L"СЕТ   "+n(sec/60)+L":"+(sec%60<10?L"0":L"")+n(sec%60)+L"   /   5:04",gold);txt(w*.5f-152,64,wstring(ph)+L"   /   порталы "+n(sealedPortals())+L"/8",ivory,3);}
  if(runMode()){
  rect(36,53,283,8,0x44233b);rect(36,53,283*sat(hp/maxHP()),8,0xff536d);
  txt(217,45,L"HP "+n(int(hp))+L"/"+n(int(maxHP())),ivory,3);
@@ -3555,7 +3740,7 @@ void hud(){
  rect(34,218,285,8,0x2d2a49);rect(34,218,285*sat(float(xp)/needXP()),8,cyan);
  if(ice>0){rect(w*.5f-78,h-103,156,28,ink,.9);txt(w*.5f-64,h-83,L"ЛЁД     "+dec(ice)+L" с",cyan);}
  }
- txt(36,91,stage==BENCH?L"На полу изначально 1000":lab?L"Tab    Сменить ракурс":stage==CLUB?L"+ / -   Толпа      R   Падения":wstring(kits[gun].name)+(autoFire?L"   /   Авто":L"   /   Ручной"),ivory);
+ txt(36,91,stage==BENCH?L"На полу изначально 1000":lab?L"Tab    Сменить ракурс":stage==CLUB?L"+ / -   Толпа      R   Падения":(shovelOn?wstring(L"Лопата   /   ЛКМ копнуть   Q убрать"):wstring(kits[gun].name)+(autoFire?L"   /   Авто":L"   /   Ручной")),ivory);
  if(!lab&&stage!=BENCH){
  rect(19,119,325,62,ink,.88);
  for(int i=0;i<6;i++){float xx=30+i*51;
@@ -3617,6 +3802,8 @@ void hud(){
 vector<short> audioData;
 void music(){
  PlaySoundA(nullptr,0,0);
+ if(setOn&&stage==FIGHT&&sound&&!freezeScene&&!testing&&!pauseGame){setPlay();return;}
+ setHalt();
  if(!sound||freezeScene||testing||stage==MENU||pauseGame||stage==RESULT||stage==END)return;
  if(audioData.empty()){
  int sr=22000,N=160000;audioData.resize(N+22);
@@ -3674,8 +3861,8 @@ void chooseMenu(){
  if(pauseGame&&stage!=MENU&&focus==4){beginMode(MENU);return;}
  if(stage==MENU&&focus==5){slotsOpen=2;focus=0;return;}
  if(stage==MENU&&focus==6){openGallery();return;}
- if(stage==MENU){if(focus==7)quit=true;else if(focus==4){mouseSens=mouseSens>=2.99f?.25f:mouseSens+.25f;saveSettings();}else beginMode(focus==0?RIDGE:focus==1?FIGHT:focus==2?CLUB:BENCH);}
- else if(focus==1)beginMode(MENU);else if(pauseGame){pauseGame=false;music();}else beginMode(stage==RESULT?BENCH:FIGHT);}
+ if(stage==MENU){if(focus==7)quit=true;else if(focus==4){mouseSens=mouseSens>=2.99f?.25f:mouseSens+.25f;saveSettings();}else if(focus==1)startSet();else beginMode(focus==0?RIDGE:focus==2?CLUB:BENCH);}
+ else if(focus==1)beginMode(MENU);else if(pauseGame){pauseGame=false;music();}else if(stage==RESULT)beginMode(BENCH);else startSet();}
 RECT old;
 void fullscreen(){
  full=!full;if(full){GetWindowRect(win,&old);MONITORINFO info={sizeof(info)};GetMonitorInfo(MonitorFromWindow(win,MONITOR_DEFAULTTONEAREST),&info);
@@ -3731,7 +3918,7 @@ void action(int k){
  if(freezeScene&&!panel()&&k!=VK_TAB)return;
  }
  if(k==VK_F11&&stage!=BENCH){fullscreen();return;}
- if(k=='Q'&&stage!=BENCH)fx=!fx;
+ if(k==VK_F9&&stage!=BENCH)fx=!fx;
  if(k=='M'){sound=!sound;music();}
  if(stage==MENU&&k=='P')physical=!physical;
  if(panel()&&stage==MENU&&focus==4&&(k==VK_LEFT||k==VK_RIGHT)&&!settingsOpen){nudgeSens(k==VK_RIGHT?1:-1);return;}
@@ -3746,7 +3933,8 @@ void action(int k){
  physical=true;beginMode(CLUB);guests.clear();lab=true;hero={0,0};return;}
  if(lab){if(k=='B')beginMode(CLUB);if(k==VK_TAB)sideView=!sideView;return;}
  if(runMode()&&(k=='E'||k=='R')){gearSel=(gearSel+(k=='E'?1:GEARS-1))%GEARS;return;}
- if(k>='1'&&k<='6'){selectKit(k-'1');return;}
+ if(k>='1'&&k<='6'){shovelOn=false;selectKit(k-'1');return;}
+ if((k=='Q'||k=='7')&&runMode()){shovelOn=!shovelOn;scoopT=-1;equipT=.2f;return;}
  if(k>=VK_NUMPAD1&&k<=VK_NUMPAD6){selectKit(k-VK_NUMPAD1);return;}
  if(k=='B'){blood=(blood+1)%3;drops.clear();stains.clear();return;}
  if(k==VK_TAB)overview=!overview;if(k=='F')autoFire=!autoFire;if(k=='C')clean();
@@ -4424,6 +4612,49 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE,LPSTR args,int){
  log<<"stress peak="<<peak<<" buried="<<buried<<endl;
  overview=true;mapLift=peak;render();hud();snap("tall.bmp");overview=false;
  clean();for(int j=0;j<400;j++)step(1/120.f);log<<"swept="<<ground(hero)<<endl;
+ return 0;}
+ if(testing&&strstr(args,"--testset")){
+ startSet();if(!setOn||stage!=FIGHT||!guests.empty())return 301;
+ autoFire=true;hero={0,-5,0};
+ auto runTo=[&](float t){while(setT<t&&stage==FIGHT)step(1/60.f);};
+ auto shot=[&](const char* f){render();hud();snap(f);};
+ runTo(12);shot("set_dark.bmp");log<<"t12 dark "<<setU[0]<<" count "<<setU[1]<<" guests "<<guests.size()<<endl;
+ if(setU[1]!=19||!guests.empty())return 302;
+ runTo(30.6f);shot("set_strobe.bmp");
+ runTo(31.6f);{int air=0;for(auto& g:guests)air+=g.air>0;log<<"t31.6 guests "<<guests.size()<<" in air "<<air<<endl;shot("set_rain.bmp");if(guests.size()<100||air<20)return 303;}
+ runTo(86);shot("set_count2.bmp");log<<"t86 count "<<setU[1]<<" guests "<<guests.size()<<endl;if(setU[1]!=5)return 304;
+ runTo(96);shot("set_wave2.bmp");log<<"t96 guests "<<guests.size()<<endl;
+ runTo(123);autoFire=false;shot("set_fall.bmp");log<<"t123 guests "<<guests.size()<<" buried "<<buried<<endl;if(!guests.empty())return 305;
+ {auto lay=[&]{int n=0;for(auto& c:terrain)n+=c.layers;return n;};log<<"t123 layers "<<lay()<<" active "<<active.size()<<" falls "<<falls.size()<<endl;
+ runTo(141);log<<"t141 layers "<<lay()<<" undead "<<undeadCount(0)<<" kills "<<kills<<endl;runTo(150);log<<"t150 layers "<<lay()<<" undead "<<undeadCount(0)<<" guests "<<guests.size()<<" kills "<<kills<<endl;}
+ runTo(175);shot("set_rise.bmp");log<<"t175 undead "<<undeadCount(0)<<" dancing "<<undeadCount(2)<<endl;if(undeadCount(0)<5)return 306;
+ runTo(200);shot("set_smoke.bmp");
+ runTo(211);shot("set_lift.bmp");log<<"t211 lifted "<<undeadCount(3)<<endl;if(undeadCount(3)<20)return 307;
+ runTo(213.45f);shot("set_soul.bmp");
+ runTo(216);shot("set_after.bmp");log<<"t216 lifted "<<undeadCount(3)<<" guests "<<guests.size()<<endl;if(undeadCount(3))return 308;
+ return 0;}
+ if(testing&&strstr(args,"--testshovel")){
+ beginMode(FIGHT);guests.clear();crowdStop=true;spawnCD=1e9;hero={-20,0,0};aim=pi;foot=0;
+ for(int i=0;i<14;i++){Body b;b.g.p={-18.8f+rnd(0,.7f),rnd(-.6f,.6f),0};b.g.type=i%10;b.g.seed=i;land(b);}
+ action('Q');if(!shovelOn)return 401;for(int i=0;i<15;i++)step(1/60.f);
+ auto bodiesIn=[&](float x0,float x1){int n=0;for(auto& c:terrain)for(auto& r:c.frozen)if(r.p.x>=x0&&r.p.x<=x1&&fabsf(r.p.y)<2)n++;return n;};
+ int before=bodiesIn(-20.f,-17.7f);held=true;
+ for(int i=0;i<20;i++)step(1/60.f);log<<"aim "<<aim<<" scoopT "<<scoopT<<" on "<<shovelOn<<" hero "<<hero.x<<","<<hero.y<<endl;held=false;render();hud();snap("shovel_lift.bmp");
+ for(int i=0;i<120;i++)step(1/60.f);
+ int after=bodiesIn(-20.f,-17.7f),thrown=bodiesIn(-17.69f,-14.f);
+ log<<"shovel before "<<before<<" after "<<after<<" thrown "<<thrown<<" total "<<scoopTotal<<endl;
+ if(scoopTotal<3||after>=before||thrown<3)return 402;
+ render();hud();snap("shovel_after.bmp");
+ for(int i=0;i<75;i++){Body b;b.g.p={-33.f+rnd(0,2.f),rnd(-1.6f,1.6f),0};b.g.type=i%10;b.g.seed=i;land(b);}
+ updatePortals();log<<"portal fill";for(float f:portalFill)log<<" "<<f;log<<" sealed "<<sealedPortals()<<endl;
+ if(portalFill[1]<1)return 403;
+ int from=0,slow=0;for(int i=0;i<800;i++){addGuest();}
+ for(auto& g:guests)if(g.p.x<-31&&fabsf(g.p.y)<3){from++;slow+=g.ut>0;}
+ log<<"spawned "<<guests.size()<<" via sealed portal "<<from<<" slowed "<<slow<<endl;
+ if(from>0)return 404;
+ for(int i=0,got=0;i<2000&&got<25;i++){V m=portalMouth(1);int k=cell(m+V{rnd(-2.f,2.f),rnd(-2.f,2.f),0});if(!terrain[k].frozen.empty()){terrain[k].frozen.pop_back();terrain[k].layers--;got++;}}
+ updatePortals();log<<"plug after digging "<<portalFill[1]<<endl;if(portalFill[1]>=1||portalFill[1]<.5f)return 405;
+ guests.clear();hero={-27,0,0};render();hud();snap("portal_sealed.bmp");
  return 0;}
  if(testing&&strstr(args,"--testgallery")){
  beginMode(RIDGE);clearGore();action(VK_F5);if(!crowdStop)return 211;

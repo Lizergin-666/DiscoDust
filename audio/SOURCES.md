@@ -76,3 +76,5 @@
 - Барная стойка — «Bar counter American Diner v1», Skapeloff, CC BY 4.0
 
 Персонажи Mixamo (Adobe, royalty-free для игр, исходники не распространяем): The Boss, Prisoner B Styperek, Sporty Granny, Jackie, Girlscout T Masuyama, Ortiz.
+
+Музыка сета: tracks/set1.mp3 — трек автора игры (Mixdown 13), с лёгким эхом клуба (реверберация 0,8 с, без низа, 17%). Дропы: 0:30,49 и 3:33,35, обрыв баса 2:01,47.
