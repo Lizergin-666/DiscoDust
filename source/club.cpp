@@ -130,6 +130,7 @@ struct WeaponPart{int k;V color;float kind=0;};
 // 0.40: real textures of weapons (guns.dat) and people (skins.dat), JPEG blobs decoded by WIC into one array on unit 10.
 vector<string> skinJpeg;int gunLayers=0;GLuint skinUVTex=0;int skinBase[6+3*6];
 struct PropPart{int k,layer;bool shiny;V tint;};struct Prop{string name;vector<PropPart> parts;V lo{1e9f,1e9f,1e9f},hi{-1e9f,-1e9f,-1e9f};};vector<Prop> props;vector<float> uvCPU;bool propsOk=false;vector<WeaponPart> weaponParts[6];bool weaponModels=false;
+float gunScale=2,gunDrop=.08f,gunDropOf[6]={.08f,.08f,.035f,.08f,.08f,.065f};
 const float weaponLen[6]={.42f,1.f,1.f,1.05f,.86f,.86f},weaponGrip[6]={.2f,.3f,.24f,.3f,.3f,.3f},weaponLift[6]={.0f,.08f,.02f,.06f,.06f,.06f};
 bool depthStyle=true;vector<Inst> core;vector<Inst> group[meshes];int first[meshes],num[meshes];
 vector<V> meshCPU;
@@ -2982,9 +2983,10 @@ void person(V p,float a,int id,float stride,float tilt=0,float seed=0,bool aslee
  rod(hand,B-a*.2f+c*.05f,.024f,0x5a3f2a,0);
  add(1,B,a*.24f,w*.34f,c*.018f,0xff7a1a,0);add(1,B-a*.23f+c*.06f,a*.02f,w*.34f,c*.07f,0xd85c0e,0);}
  else if(weaponModels&&!weaponParts[gun].empty()){
- float L=weaponLen[gun];V o=hand-gu*(L*weaponGrip[gun])+gz*(L*weaponLift[gun]);V gv=cross(gz,gu);
+ // 0.47: guns twice as big; the pistol grip sits in the right hand, the stock ends at the shoulder.
+ float L=weaponLen[gun]*gunScale,gp=min(weaponGrip[gun],.46f/L),lf=weaponLift[gun]-(gun==1?gunDrop:gunDropOf[gun]);V o=hand-gu*(L*gp)+gz*(L*lf);V gv=cross(gz,gu);
  {V front=o+gu*L;for(auto& wp:weaponParts[gun])group[wp.k].push_back({front,gu*-L,gv*-L,gz*L,wp.color,wp.kind});}
- len=L*(1-weaponGrip[gun]);hand+=gz*(L*weaponLift[gun]);
+ len=L*(1-gp);hand+=gz*(L*lf);
  if(gun==4)spot(hand+gu*len,.4f,kit.color,.6f);
  }else{
  add(1,hand+gu*len*.38f,gu*len*.48f,v*wide,gz*wide,ink,0);
@@ -3818,7 +3820,7 @@ void hud(){
  else if(slotsOpen)txt(50,menuTop()-18,slotsOpen==1?L"СОХРАНИТЬ   /   выбери слот":L"ЗАГРУЗИТЬ   /   выбери слот",gold,3);
  txt(50,h-112,physical?L"P   Физика суставов   /   T в игре: тест трёх падений":L"P   Простое падение   /   T в игре: тест трёх падений",gold,3);
  txt(50,h-86,L"F11   Полный экран       F9   Эффекты       M   Звук",ivory,3);
- txt(50,h-52,L"BUILD  0.46    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
+ txt(50,h-52,L"BUILD  0.47    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
  }else{
  if(slotFlash>nowS())txt(640,200,slotNote,cyan,3);
  rect(19,18,325,98,ink,.84);txt(36,45,stage==CLUB?L"ОСМОТР":stage==BENCH?L"ТЕСТ   "+n(30-int(age))+L" с":L"DJ   /   "+n(kills)+L" KO",gold);
@@ -4227,8 +4229,10 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE,LPSTR args,int){
  if(testing&&strstr(args,"--testguns")){
  beginMode(RIDGE);autoFire=false;crowdStop=true;guests.clear();for(int i=0;i<30;i++)step(1.f/120);
  if(!weaponModels)return 180;
+ for(int g=0;g<6;g++)log<<"weapon "<<g<<" lo "<<weaponLo[g].x<<","<<weaponLo[g].y<<","<<weaponLo[g].z<<" hi "<<weaponHi[g].x<<","<<weaponHi[g].y<<","<<weaponHi[g].z<<endl;
  camMode=3;lookYaw=aim+pi*.5f;lookPitch=-.12f;chaseDist=2.6f;
  for(int g=0;g<6;g++){gun=g;aimPitchGoal=aimPitch=0;flash=0;travel={.001f,0};render();travel={};render();snap(("gun"+to_string(g)+".bmp").c_str());}
+ if(strstr(args,"--testgrip"))for(int k=0;k<4;k++){gunDrop=.02f+.03f*k;gun=1;render();render();snap(("grip"+to_string(k)+".bmp").c_str());}
  camMode=0;return 0;}
  if(testing&&strstr(args,"--testmat")){
  beginMode(CLUB);if(!materials)return 190;hero={8,-19,0};for(int i=0;i<60;i++)step(1.f/120);
