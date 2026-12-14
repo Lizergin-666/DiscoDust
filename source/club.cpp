@@ -1459,7 +1459,8 @@ int guestFrame(int id,float seed){
  return cyc(starts[motion],counts[motion],clockT*(motion?30:24)+abs(seed)*4);}
 float hitGlow(float at){float t=clockT-at;return t<0||t>.17f?0.f:t<.05f?1.f:1-(t-.05f)/.12f;}
 bool bloodFade=false,bodyFade=false;
-float bloodLife(){return bloodFade?3.f:bodyFade?10.f:1e9f;}
+bool keepBodies();// 0.51: from FALL-5 s to the end of the set nothing disappears (the dead must rise)
+float bloodLife(){return keepBodies()?1e9f:bloodFade?3.f:bodyFade?10.f:1e9f;}
 float twitch(const Guest& g){float h=sinf(floorf(clockT*9+g.seed*7)*12.9898f+g.seed*78.2f)*43758.5f;return h-floorf(h);}
 int bodyFrame(const Guest& g){
  animFrac=0;
@@ -1655,7 +1656,7 @@ bool ceilingSound=true;float roomEcho=.45f,weaponEcho=.6f,roomSizeV=.7f,monsterS
 void applyAudio(){mix::roomSend=roomEcho;mix::weaponSend=weaponEcho;mix::roomSize=roomSizeV;mix::ceiling=ceilingSound;}
 // 0.46: listen from above the club ceiling (audio/ceiling, set1_ceiling.mp3)
 float volMusic=1,volShots=1,volFx=1,volZombie=1,strobeDark=.6f,flashGain=1;bool strobeOn=true;
-const float HERO_RING=.9f;
+const float HERO_RING=1.17f;
 float portalFill[8]={};bool shovelOn=false;float scoopT=-1,equipT=0;int scoopTotal=0;
 const V portalAt[8]={{-34.6f,-14,0},{-34.6f,0,0},{-34.6f,14,0},{34.6f,-14,0},{34.6f,0,0},{34.6f,14,0},{-15,25.8f,0},{15,25.8f,0}};
 void addGuest(bool inside=false){
@@ -1722,6 +1723,7 @@ int scoop(){
 // break 2:01.47 (bass stops), second drop 3:33.35, end of the music 5:04.4.
 namespace cueT{constexpr float DROP1=30.49f,WAVE2=90.74f,FALL=121.47f,RISE=140.f,SMOKE=190.f,LIFT=205.f,SOUL=213.35f,FINISH=304.4f;}
 bool setOn=false,setAudio=false,setOpen=false;float setT=0,setPrev=0,setRingPh=0,setPend=0,setRiseAcc=0;
+bool keepBodies(){return setOn&&setT>=cueT::FALL-5.f;}
 float setU[8]={0,-1,0,0,0,5,0,0};V muzzleP{};float muzzleI=0;
 float ease01(float x){x=sat(x);return x*x*(3-2*x);}
 wstring trackPath(){wchar_t p[MAX_PATH];GetModuleFileNameW(nullptr,p,MAX_PATH);wstring d(p);return d.substr(0,d.find_last_of(L"\\")+1)+(ceilingSound?L"audio\\tracks\\set1_ceiling.mp3":L"audio\\tracks\\set1.mp3");}
@@ -2069,7 +2071,7 @@ void fireKit(V source,V delta){
  shots.push_back({source,(d+Z*slope)*kit.speed,kit.life,kit.color,gun,explosive(gun)?distance:999.f,left,source});}
 }
 void drawFX(){
- if((stage==FIGHT||stage==RIDGE)&&!fpsView)for(int i=0;i<48;i++){float a=i*.1309f;spot(hero+V{cosf(a),sinf(a),0}*HERO_RING+Z*(foot+.03f),.06f,inv>0?0xff4060:0x7fe6ff,.55f);}
+ if((stage==FIGHT||stage==RIDGE)&&!fpsView)for(int i=0;i<64;i++){float a=i*.09817f;spot(hero+V{cosf(a),sinf(a),0}*HERO_RING+Z*(foot+.03f),.06f,inv>0?0xff4060:0x7fe6ff,.55f);}
  for(auto& m:stains)if(visible(m.p)){
  V d=dir(m.angle);float r=m.size*(.6f+.4f*sat(m.age*6));
  add(0,m.p,d*r*1.46f,cross(Z,d)*r*.54f,Z,m.color,-10.f-.84f*sat(((bloodFade||bodyFade?bloodLife():19.f)-m.age)*(bloodFade?1.2f:.45f)));}
@@ -2455,7 +2457,7 @@ void bloodStep(){
  cue(noiseFX()<.5f?51:13+int(noiseFX()*2.99f),fpsView?.6f:.42f);}
 // 0.50: "bodies vanish after 10 s" setting. Corpses older than 10 s leave the piles, gore pieces too.
 void fadeBodies(){
- static float next=0;if(!bodyFade||clockT<next)return;next=clockT+.25f;
+ static float next=0;if(!bodyFade||keepBodies()||clockT<next)return;next=clockT+.25f;
  for(int k=0;k<int(sizeof(terrain)/sizeof(terrain[0]));k++){auto& c=terrain[k];bool ch=false;
  for(int r=int(c.frozen.size())-1;r>=0;r--)if(clockT-c.frozen[r].settledAt>10){c.frozen.erase(c.frozen.begin()+r);if(c.layers>0){if(--c.layers)buried--;}ch=true;}
  if(ch){c.h=stage==RIDGE?0.f:layerHeight(c.layers);if(stage==RIDGE)for(auto& q:c.frozen)c.h=max(c.h,q.rig.hi.z);
@@ -2571,10 +2573,11 @@ void step(float dt){profT=Clock::now();
  V face=dir(aim);
  float along=dot3(face,move);
  float speedFactor=.84f+.16f*max(0.f,along)-.14f*max(0.f,-along);
- float desired=move.len()*7.6f*speedFactor*hill(pathHeight(hero),rise,false)*(1+.10f*down)*(1+.04f*ranks[1]);
+ bool freeRun=stage==FIGHT;// 0.51: running over corpses on the dance floor costs no speed
+ float desired=move.len()*7.6f*speedFactor*(freeRun?1.f:hill(pathHeight(hero),rise,false)*(1+.10f*down))*(1+.04f*ranks[1])*(shovelOn?.8f:1.f);
  if(move.len()<.01f)paceDJ=0;
  paceDJ+=clamp(desired-paceDJ,-dt*32,dt*42);
- heroSpeed=ledgeSpeed(hero,move,foot,paceDJ);
+ heroSpeed=freeRun?paceDJ:ledgeSpeed(hero,move,foot,paceDJ);
  gait(move,rise,dt);
  }
  V wanted=lens.parallax&&!classic&&!overview?localXY(move)*sat(heroSpeed/6.f):V{};
@@ -3881,7 +3884,7 @@ void hud(){
  else if(slotsOpen)txt(50,menuTop()-18,slotsOpen==1?L"СОХРАНИТЬ   /   выбери слот":L"ЗАГРУЗИТЬ   /   выбери слот",gold,3);
  txt(50,h-112,physical?L"P   Физика суставов   /   T в игре: тест трёх падений":L"P   Простое падение   /   T в игре: тест трёх падений",gold,3);
  txt(50,h-86,L"F11   Полный экран       F9   Эффекты       M   Звук",ivory,3);
- txt(50,h-52,L"BUILD  0.50    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
+ txt(50,h-52,L"BUILD  0.51    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
  }else{
  if(slotFlash>nowS())txt(640,200,slotNote,cyan,3);
  rect(19,18,325,98,ink,.84);txt(36,45,stage==CLUB?L"ОСМОТР":stage==BENCH?L"ТЕСТ   "+n(30-int(age))+L" с":L"DJ   /   "+n(kills)+L" KO",gold);
@@ -4302,6 +4305,9 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE,LPSTR args,int){
  for(int i=0;i<480;i++)step(1.f/120);if(!stains.empty()||!pools.empty())return 250;
  int mid=0;for(auto& c:terrain)mid+=int(c.frozen.size());if(mid<before||before==0)return 251;
  for(int i=0;i<1200;i++)step(1.f/120);int after=0;for(auto& c:terrain)after+=int(c.frozen.size());
+ {setOn=true;setT=cueT::FALL-4.f;int k0=0;for(int i=0;i<20;i++){Body b;b.g={V{rnd(-4,4),rnd(-4,4),0},{},int(rng()%10),rnd(0,6.28f),rnd(0,6.28f),1};land(b);}
+ for(auto& c:terrain)k0+=int(c.frozen.size());for(int i=0;i<1800;i++){step(1.f/120);setT=cueT::FALL-4.f+i/120.f;}int k1=0;for(auto& c:terrain)k1+=int(c.frozen.size());setOn=false;
+ log<<"keep window "<<k0<<" -> "<<k1<<endl;if(k1<k0)return 253;}
  log<<"clean bodies "<<before<<" -> "<<mid<<" -> "<<after<<endl;bloodFade=bodyFade=false;return after==0?0:252;}
  if(testing&&strstr(args,"--testmixer")){
  mix::initDSP();wchar_t p[MAX_PATH];GetModuleFileNameW(nullptr,p,MAX_PATH);wstring d(p);d=d.substr(0,d.find_last_of(L"\\")+1);
