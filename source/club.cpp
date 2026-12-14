@@ -193,7 +193,7 @@ float cone(vec3 p){
 )";
 
 const string setCode=R"(
-uniform vec4 setL,setM;
+uniform vec4 setL,setM,muz;
 float setSeg(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h);}
 float setDigit(vec2 p,int n){int m=n==0?63:n==1?6:n==2?91:n==3?79:n==4?102:n==5?109:n==6?125:n==7?7:n==8?127:111;float d=1e3;
  if((m&1)!=0)d=min(d,setSeg(p,vec2(0,2),vec2(1,2)));if((m&2)!=0)d=min(d,setSeg(p,vec2(1,2),vec2(1,1)));if((m&4)!=0)d=min(d,setSeg(p,vec2(1,1),vec2(1,0)));
@@ -204,7 +204,9 @@ float setNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(setHash(i),setHash(i+vec2(1,0)),f.x),mix(setHash(i+vec2(0,1)),setHash(i+vec2(1,1)),f.x),f.y);}
 // setL: darkness, countdown number (<0 none), ring phase, white flash. setM: smoke, spot radius, ring strength, time.
 vec3 setLight(vec3 c,vec3 w,bool flr){
- if(setL.x<=0.&&setL.y<0.&&setL.w<=0.&&setM.x<=0.)return c;
+ // Muzzle flash: a warm point light at the barrel lights everybody close by, also in the dark.
+ vec3 mz=vec3(0.);if(muz.w>0.){float d=length(w-muz.xyz);mz=c*muz.w*vec3(1.,.72,.38)*2.2/(1.+d*d*.3);}
+ if(setL.x<=0.&&setL.y<0.&&setL.w<=0.&&setM.x<=0.)return c+mz;
  float r=length(w.xy),spot=1.-smoothstep(setM.y,setM.y+2.5,r),ring=0.;
  for(int i=0;i<3;i++){float R=40.*(1.-fract(setL.z+float(i)/3.)),b=(r-R)/1.4;ring+=exp(-b*b)*smoothstep(0.,5.,R-setM.y*.5);}
  ring*=setM.z;
@@ -216,7 +218,7 @@ vec3 setLight(vec3 c,vec3 w,bool flr){
  if(setM.x>0.){float t=setM.w,nz=setNoise(w.xy*.22+vec2(t*.13,-t*.07))*.6+setNoise(w.xy*.6-vec2(t*.21,t*.05))*.4;
   float f=setM.x*(flr?1.:1.-.7*smoothstep(0.,2.8,w.z))*(.15+1.25*nz*nz);
   o=mix(o,vec3(.40,.35,.50)*(.45+1.1*spot+.6*ring),clamp(f,0.,.8));}
- return o+setL.w*vec3(1.,.97,.92);}
+ return o+mz+setL.w*vec3(1.,.97,.92);}
 )";
 void initShadow(){
  depthProgram=program(R"(#version 330
@@ -961,12 +963,12 @@ void main(){
  float footShade=1.-smoothstep(.05,1.,world.z-root.z);
  float top=smoothstep(.5,3.8,root.z);
  float grey=dot(albedo,vec3(.25,.6,.15));
- albedo=mix(albedo,vec3(grey)*vec3(.53,.63,.85)+vec3(.035,.047,.084),behind*.80);
+ albedo*=1.-.45*behind;
  albedo*=(1.-.35*footShade)*(1.+.16*top);
  float gap=(lensB.z-dot(root.xy,vec2(-orbit.y,orbit.x)))*orbit.z*orbit.w-root.z*orbit.w+lensB.y;
  float farMix=smoothstep(2.,14.,gap);
  float rear=max(behind,farMix*.85)*(1.-.75*top);
- albedo=mix(albedo,vec3(.105,.12,.20)+.30*vec3(grey),lensA.y*rear);
+ albedo=mix(albedo,albedo*.82+vec3(.012,.014,.024),lensA.y*rear);
  albedo*=1.-.72*lensA.z*rear;
  if(lensB.x>.5){
  vec2 l=normalize(-.88*orbit.xy+.55*vec2(-orbit.y,orbit.x))/vec2(73.6,54.4);
@@ -1672,7 +1674,7 @@ int scoop(){
 // break 2:01.47 (bass stops), second drop 3:33.35, end of the music 5:04.4.
 namespace cueT{constexpr float DROP1=30.49f,WAVE2=90.74f,FALL=121.47f,RISE=140.f,SMOKE=190.f,LIFT=205.f,SOUL=213.35f,FINISH=304.4f;}
 bool setOn=false,setAudio=false,setOpen=false;float setT=0,setPrev=0,setRingPh=0,setPend=0,setRiseAcc=0;
-float setU[8]={0,-1,0,0,0,5,0,0};
+float setU[8]={0,-1,0,0,0,5,0,0};V muzzleP{};float muzzleI=0;
 float ease01(float x){x=sat(x);return x*x*(3-2*x);}
 wstring trackPath(){wchar_t p[MAX_PATH];GetModuleFileNameW(nullptr,p,MAX_PATH);wstring d(p);return d.substr(0,d.find_last_of(L"\\")+1)+L"audio\\tracks\\set1.mp3";}
 void setHalt(){if(setAudio){mciSendStringW(L"pause set1",nullptr,0,nullptr);setAudio=false;}}
@@ -1717,7 +1719,7 @@ void setTick(float dt){
  for(int n=undeadCount(3);n<200;n++)if(!raiseCorpse(3))break;cue(5,.9f);}
  // 3:33: the soul flash, then they drop and run again.
  if(hit(SOUL)){for(auto& g:guests)if(g.undead==3){V c=g.p+Z*(standing(g)+g.air+1.3f);
- glows.push_back({c,0,1.1f,4.2f,0xfff6e0,.85f});burst(c,0xfff6e0,4);g.undead=0;g.airV=0;g.ut=0;}
+ glows.push_back({c,0,1.1f,4.2f,0xfff6e0,.6f});burst(c,0xfff6e0,4);g.undead=0;g.airV=0;g.ut=0;}
  setPend+=120;cue(41,1);cue(6,1);shakeAmp=min(1.3f,shakeAmp+1.f);}
  if(!crowdStop){
  float rate=(t>DROP1+2&&t<75)?3.f:(t>WAVE2+2&&t<FALL-3)?5.f:(t>SOUL+3&&t<FINISH-4)?6.f:0.f;
@@ -1735,17 +1737,20 @@ void setTick(float dt){
  if(t>LIFT&&t<SOUL)shakeAmp=max(shakeAmp,.1f+.25f*sat((t-LIFT)/8));
  // Light: x darkness, y countdown, z ring phase, w flash; then smoke, spot radius, ring strength, time.
  float dark=0,count=-1,flash=0,smoke=0,ring=0,spotR=4.5f;
- auto strobe=[&](float a){return fmodf((t-a)*13,1.f)<.45f?.85f:0.f;};
+ auto strobe=[&](float a){return fmodf((t-a)*13,1.f)<.45f?.6f:0.f;};
  if(t<DROP1){dark=.93f*ease01(t/9);count=min(30.f,ceilf(DROP1-t));ring=1;spotR=6.5f-2.5f*sat(t/DROP1);}
  else if(t<DROP1+1.3f)flash=strobe(DROP1);
  if(t>WAVE2-10&&t<WAVE2){dark=.62f*sat((t-WAVE2+10)/2);count=ceilf(WAVE2-t);ring=.8f;}
  else if(t>=WAVE2&&t<WAVE2+1.3f)flash=strobe(WAVE2);
  if(t>=FALL&&t<SOUL){dark=.42f*sat((t-FALL)/3)+.2f*sat((t-RISE)/(LIFT-RISE));if(t>LIFT){dark=.55f;ring=.6f;spotR=7;}}
  if(t>=SMOKE&&t<SOUL+10)smoke=.75f*sat((t-SMOKE)/8)*(t>SOUL?1-sat((t-SOUL)/8):1.f);
- if(t>=SOUL&&t<SOUL+1.f)flash=.55f*expf(-(t-SOUL)*5.f);
+ if(t>=SOUL&&t<SOUL+1.f)flash=.385f*expf(-(t-SOUL)*5.f);
+ // After the soul flash: 32 beats of strobe from above on the beat grid (0.4751 s, measured on the master); between hits the room is 60% darker.
+ if(t>=SOUL+1.f&&t<SOUL+1.f+32*.4751f){float ph=fmodf((t-213.375f)/.4751f,1.f),k=expf(-ph*.4751f*22.f);dark=.6f*(1-k);flash=.18f*k;spotR=0;}
  float u[8]={dark,count,setRingPh,flash,smoke,spotR,ring,clockT};memcpy(setU,u,sizeof u);}
 void setUniforms(GLuint p){bool on=setOn&&stage==FIGHT&&playView;Uniform4f(GetUniformLocation(p,"setL"),on?setU[0]:0,on?setU[1]:-1,setU[2],on?setU[3]:0);
- Uniform4f(GetUniformLocation(p,"setM"),on?setU[4]:0,setU[5],setU[6],setU[7]);}
+ Uniform4f(GetUniformLocation(p,"setM"),on?setU[4]:0,setU[5],setU[6],setU[7]);
+ Uniform4f(GetUniformLocation(p,"muz"),muzzleP.x,muzzleP.y,muzzleP.z,playView?muzzleI:0);}
 void beginMode(Stage s);void music();
 void startSet(){beginMode(FIGHT);guests.clear();setOn=true;setT=setPrev=setRingPh=setPend=setRiseAcc=0;spawnCD=0;
  float u[8]={0,30,0,0,0,6.5f,1,0};memcpy(setU,u,sizeof u);music();}
@@ -1959,7 +1964,7 @@ void hitGuest(int j,int id,V push,int damage){
  unsigned choice=(femaleLook(e.type)?1:0)+2*(voiceVariant++%2);
  if(guestVoices)cue(16+choice);voiceWait=.33f+.045f*(voiceVariant%3);}
  if(!dead)return;
- spawnGem(p+Z*(standing(e)+.9f),(e.type==0?40:20)*(100+5*ranks[7])/100);
+ if(advanceRun())xp+=(e.type==0?40:20)*(100+5*ranks[7])/100;
  if(advanceRun()&&noiseFX()<.06f&&potions.size()<40)potions.push_back({V{p.x,p.y,0}+dir(noiseFX()*6.28f)*.6f,0});
  // Pistol and AK: the runner keeps going a little; shotgun throws back half as hard as before.
  if(id==0||id==1){V run=e.v;run.z=0;push=run*.9f+push*.12f;}else if(id==2)push=push*.5f;
@@ -1995,13 +2000,14 @@ void nova(const Shot& b){
  hitGuest(j,b.id,axis*(5.4f+(1-distance/radius)*6.1f),4);}
 }
 void fireKit(V source,V delta){
- const auto& kit=kits[gun];cue(gun>=3?gun+1:gun);fireCD=kit.delay/(1+.04f*ranks[0]);flash=.085f;
+ const auto& kit=kits[gun];cue(gun>=3?gun+1:gun);
+ if(!explosive(gun)){muzzleP=source+dir(aim)*.7f;muzzleI=gun==1?1.f:gun==4?.8f:.65f;}fireCD=kit.delay/(1+.04f*ranks[0]);flash=.085f;
  if(booms.size()<60)booms.push_back({source+dir(aim)*.62f,0,gun==2||gun==3?.075f:.05f,gun==2?.62f:gun==3?.85f:gun==1?.42f:.36f,rnd(0,6.28f),1,true});
  float distance=max(.75f,V{delta.x,delta.y}.len());
  // A whole fan shares five distinct contacts, not five per trail.
  shared_ptr<int> left=gun==2?make_shared<int>(5):nullptr;
  for(int j=gun==2?-3:0;j<=(gun==2?3:0);j++){
- V d=dir(aim+j*.098f);float slope=delta.z/distance;
+ V d=dir(aim+j*.098f);float slope=delta.z/distance;if(gun==1)slope=max(0.f,slope);
  shots.push_back({source,(d+Z*slope)*kit.speed,kit.life,kit.color,gun,explosive(gun)?distance:999.f,left,source});}
 }
 void drawFX(){
@@ -2472,7 +2478,7 @@ void step(float dt){profT=Clock::now();
  else if(stage==FIGHT){if(!setOn)spawnCD-=dt;if(!setOn)if(spawnCD<=0&&guests.size()<(akMode()?1000u:500u)){addGuest();spawnCD=(akMode()?.5f:1.f)/min(18.f,2.5f+age*.077f);}}
  else while(int(guests.size())<countGoal)addGuest(true);}
  if(setOn&&stage==FIGHT)setTick(dt);
- advanceFX(dt);dashCD-=dt;fireCD-=dt;inv-=dt;cleanCD-=dt;
+ advanceFX(dt);muzzleI=max(0.f,muzzleI-dt*16);dashCD-=dt;fireCD-=dt;inv-=dt;cleanCD-=dt;
  aimPitch+=(aimPitchGoal-aimPitch)*(1-expf(-dt*12));
  if(runMode()||stage==CLUB){
  static float stepT=0,growlT=0;static int stepK=0;
@@ -2629,7 +2635,7 @@ void step(float dt){profT=Clock::now();
  if(next<0)break;
  bool gone=guests[next].life<=3;
  hitGuest(next,b.id,forward*(b.id==2?shove(min(.12f,kits[2].life-b.ttl)*speed):b.id==0?2.8f:b.id==1?1.6f:.48f),b.id==1?max(1,guests[next].life):b.id==2||b.id==4?3:1);
- if(b.id==1){if(++pierced>400)b.ttl=0;continue;}
+ if(b.id==1){++pierced;continue;}
  if(b.id==4){burst(b.p,b.color,9);if(novas.size()<16)novas.push_back({b.p,0,1.33f,b.color});}
  if(!b.left||--*b.left==0||!gone)b.ttl=0;
  }
@@ -2642,7 +2648,7 @@ void step(float dt){profT=Clock::now();
  if(stage!=RIDGE&&b.id!=1&&b.ttl>0&&b.p.z<ground(b.p)){auto& c=terrain[cell(b.p)];if(c.layers){invalidate(cell(b.p));burst(b.p,gold);c.frozen.pop_back();
  if(--c.layers==0)c=Cell{};else{buried--;c.h=0;for(auto& r:c.frozen)c.h=max(c.h,r.articulated?r.rig.hi.z:r.p.z+.235f);
  auto& r=c.frozen.back();c.top.g.p=r.p;c.top.g.angle=r.yaw;c.top.g.seed=r.seed;c.top.g.type=r.type;c.top.base=r.p.z;}}b.ttl=0;}
- if(stage==RIDGE&&b.ttl>0&&b.p.z<ground(b.p)-.12f){
+ if(stage==RIDGE&&b.id!=1&&b.ttl>0&&b.p.z<ground(b.p)-.12f){
    // Keep the test ridge intact. Repeated impacts must not erase the slope.
    burst(b.p,cyan,3);b.ttl=0;
  }
@@ -3725,7 +3731,7 @@ void hud(){
  else if(slotsOpen)txt(50,menuTop()-18,slotsOpen==1?L"СОХРАНИТЬ   /   выбери слот":L"ЗАГРУЗИТЬ   /   выбери слот",gold,3);
  txt(50,h-112,physical?L"P   Физика суставов   /   T в игре: тест трёх падений":L"P   Простое падение   /   T в игре: тест трёх падений",gold,3);
  txt(50,h-86,L"F11   Полный экран       F9   Эффекты       M   Звук",ivory,3);
- txt(50,h-52,L"BUILD  0.41    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
+ txt(50,h-52,L"BUILD  0.42    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
  }else{
  if(slotFlash>nowS())txt(640,200,slotNote,cyan,3);
  rect(19,18,325,98,ink,.84);txt(36,45,stage==CLUB?L"ОСМОТР":stage==BENCH?L"ТЕСТ   "+n(30-int(age))+L" с":L"DJ   /   "+n(kills)+L" KO",gold);
@@ -4263,7 +4269,7 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE,LPSTR args,int){
  log<<"karcher carried "<<carriedGuests<<" hero "<<took<<" guests "<<guests.size()<<" gore "<<gb<<"->"<<gore.size()<<" heroX "<<hero.x<<endl;
  if(!took||carriedGuests<1)return 204;
  // Health potions: pick one up when hurt.
- heroCarried=false;cleanX=100;hero={0,0,0};potions.push_back({V{.5f,0,0},0});potions.push_back({V{3,1,0},0});potions.push_back({V{-3,-1,0},0});
+ heroCarried=false;cleanX=100;hero={0,0,0};potions.clear();potions.push_back({V{.5f,0,0},0});potions.push_back({V{3,1,0},0});potions.push_back({V{-3,-1,0},0});
  render();hud();snap("gore_potions.bmp");hp=50;for(int i=0;i<4;i++){step(1/120.f);}
  log<<"potion hp "<<hp<<" left "<<potions.size()<<endl;if(hp<74||potions.size()!=2)return 205;
  // Close looks: portal, Kärcher, bar counter (camera behind the hero).
@@ -4618,7 +4624,7 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE,LPSTR args,int){
  autoFire=true;hero={0,-5,0};
  auto runTo=[&](float t){while(setT<t&&stage==FIGHT)step(1/60.f);};
  auto shot=[&](const char* f){render();hud();snap(f);};
- runTo(12);shot("set_dark.bmp");log<<"t12 dark "<<setU[0]<<" count "<<setU[1]<<" guests "<<guests.size()<<endl;
+ runTo(12);{guests.clear();for(int i=0;i<8;i++){Guest g{};g.p=hero+dir(aim+i*.8f)*2.5f;g.type=i%10;g.life=1;guests.push_back(g);}muzzleP=hero+Z*1.2f+dir(aim)*.7f;muzzleI=1;shot("set_muzzle.bmp");guests.clear();muzzleI=0;}shot("set_dark.bmp");log<<"t12 dark "<<setU[0]<<" count "<<setU[1]<<" guests "<<guests.size()<<endl;
  if(setU[1]!=19||!guests.empty())return 302;
  runTo(30.6f);shot("set_strobe.bmp");
  runTo(31.6f);{int air=0;for(auto& g:guests)air+=g.air>0;log<<"t31.6 guests "<<guests.size()<<" in air "<<air<<endl;shot("set_rain.bmp");if(guests.size()<100||air<20)return 303;}
