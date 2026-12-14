@@ -63,3 +63,16 @@
 Модели и текстуры в props.dat (CC0):
 - Poly Haven (polyhaven.com, CC0): sofa_02, coffee_table_round_01, metal_stool_02, wine_bottles_01, brass_goblets.
 - OpenGameArt «3D dungeon debris – gibs» и «skull and bones» 1–2 (CC0); текстуры органики 3dtextures.me organic-matter-001 (CC0), сердце и лёгкие — Scribe (CC0).
+
+Модели Sketchfab (лицензия Sketchfab Free Standard — коммерческое использование в игре разрешено, сами файлы не распространяем; CC BY — с указанием автора):
+- Бластер — «1p87 valdai weapon sight», Diamonddogkz (Free Standard)
+- Калаш — «SUPRESSOR WEAPON», TerMaty (@TermalDarknough) (Free Standard)
+- Ракетница — «Sci-Fi Weapon Automatic Rifle Gun Halo Inspired», BlackHawk0512 (Free Standard)
+- Гранатомёт — «Pestilence - Weapon (Hand-painted version)», Rookster (Free Standard)
+- Огнемёт — «Ork Loota Plasma Deffgun For Xcom2 Mod», Black Bladder (@IronGroin) (Free Standard)
+- Хилка — «Small bottle», shuvalov.di (Free Standard)
+- Портал — «Time Machine», vertexmonster (Free Standard)
+- Керхер — «forklift IBEE Corp model 2403-97», Gwenaël Hervé (@Gwenael_Herve), CC BY 4.0
+- Барная стойка — «Bar counter American Diner v1», Skapeloff, CC BY 4.0
+
+Персонажи Mixamo (Adobe, royalty-free для игр, исходники не распространяем): The Boss, Prisoner B Styperek, Sporty Granny, Jackie, Girlscout T Masuyama, Ortiz.

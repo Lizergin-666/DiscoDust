@@ -5,7 +5,8 @@
 #   int models; per model: char name[32]; int parts; per part: int layer (-1 none), int shiny, float tint[3], int nverts, nverts*(pos3,nor3,uv2) floats.
 # Model space: metres, z up, x = longest horizontal axis, origin at the bottom centre.
 import bpy,bmesh,sys,os,struct,math,random,mathutils,glob
-a=sys.argv[sys.argv.index('--')+1:];PH,GIBS,OUT=a
+a=sys.argv[sys.argv.index('--')+1:];PH,GIBS,OUT=a[:3];SF=a[3] if len(a)>3 else None
+import tempfile;TMP=tempfile.mkdtemp(prefix='props_')
 SIZE=512
 layers=[];layer_of={}
 def layer(path):
@@ -27,13 +28,22 @@ def mat_info(m,tex_override=None,skip=()):
                 bc=n.inputs['Base Color'];shiny=int(n.inputs['Metallic'].default_value>.5 or n.inputs['Roughness'].default_value<.3)
                 if not bc.is_linked:tint=tuple(bc.default_value[:3])
                 else:
-                    src=bc.links[0].from_node
-                    if src.type=='TEX_IMAGE' and src.image:img=src.image
+                    def find_img(node,depth=0):
+                        if node.type=='TEX_IMAGE' and node.image:return node.image
+                        if depth>3:return None
+                        for i in node.inputs:
+                            for l in i.links:
+                                r=find_img(l.from_node,depth+1)
+                                if r:return r
+                    img=find_img(bc.links[0].from_node)
             if n.type=='TEX_IMAGE' and n.image and img is None and 'diff' in n.image.name.lower():img=n.image
     lay=-1
     if tex_override:lay=layer(tex_override)
     elif img is not None:
         p=bpy.path.abspath(img.filepath)
+        if not os.path.exists(p) and (img.packed_file or img.has_data):
+            # glb: the texture is packed in the file; write it out once.
+            p=os.path.join(TMP,'%d.png'%(abs(hash(img.name))));img.filepath_raw=p;img.file_format='PNG';img.save()
         if os.path.exists(p):lay=layer(p)
     if lay>=0 and tex_override is None:tint=(1,1,1)
     return (lay,shiny,tint)
@@ -92,6 +102,15 @@ for i,nm in enumerate(names):
 names=sorted(o.name for o in gltf('brass_goblets'))
 for i,nm in enumerate(names):
     objs=gltf('brass_goblets');bake(f'goblet{i}',[o for o in objs if o.name==nm],0,500)
+# ---------- 0.38: Sketchfab models (Free Standard / CC BY, see audio/SOURCES.md) ----------
+def glb(name):
+    clear();bpy.ops.import_scene.gltf(filepath=f'{SF}/{name}.glb')
+    return [o for o in bpy.context.scene.objects if o.type=='MESH' and len(o.data.polygons) and any(sl.material for sl in o.material_slots)]
+if SF:
+    bake('karcher',glb('karcher'),3.0,5000)
+    bake('potion',glb('potion'),.42,1600)
+    bake('portal',glb('portal'),4.2,7000)
+    bake('barmod',glb('bar'),0,1100)
 # ---------- gore ----------
 FLESH=glob.glob(f'{GIBS}/**/gibs_001_d.png',recursive=True)[0]
 BONE=glob.glob(f'{GIBS}/**/bone_1_001_d.png',recursive=True)[0]

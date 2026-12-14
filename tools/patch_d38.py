@@ -307,6 +307,43 @@ r(' if(id==2&&(horizontal<1.f||horizontal>5.5f))return 36;',' if(!torn&&id==2&&(
 r(' float force=active.front().impulse.len();',' if(dist<5.f)continue;// 0.38: point blank tears the body apart, no ragdoll\n float force=active.front().impulse.len();')
 r(' if(!wakeCount||endZ>1.f)return 104;',' if(endZ>1.f)return 104;// 0.38: bodies are laid flat when they settle')
 
+# 0.38: new hero, enemies and weapons
+r(' static const int want[12]={0,1,2,3,5,6,4,0,7,2,0,0};',' // 0.38: body 2 is the hero The Boss; enemies Prisoner, Ortiz (male) and Granny, Jackie, Girlscout (female).\n static const int want[12]={3,4,7,3,5,6,7,3,4,7,2,0};')
+r(' // Remy, James, Leonard, Louise, Kate, Sophie are bodies 2..7. Looks 0, 7 and the DJ/staff stay Brian/Megan.',' // Boss, Prisoner, Granny, Jackie, Girlscout, Ortiz are bodies 2..7 (people.dat). The DJ and staff stay Brian/Megan.')
+r(' {L"Пистолет",0xffe9bf,.20f,42,2.f,.084f},',' {L"Бластер",0xffe9bf,.20f,42,2.f,.084f},')
+r(' {L"РПГ",0xff5129,1.10f,20,1.6f,.24f},',' {L"Гранатомёт",0xff5129,1.10f,20,1.6f,.24f},')
+r(' {L"Плазма",0x36ffe8,.145f,30,1.1f,.22f},',' {L"Огнемёт",0x5cff3a,.145f,30,1.1f,.22f},')
+
+r(' if(region==3)col=mix(tex,tint.rgb*1.1*detail,.8);\n if(region==5)col=mix(tex,tint.rgb*.85*detail,.7);\n if(tint.r>.99&&tint.g>.93&&tint.b>.84){\n if(region==5)col=vec3(.95,.55,.045)*detail;\n if(region==3)col=vec3(1.,.97,.91)*detail;}',' // 0.38: real textures of the Mixamo characters; the guest tint only warms them a little.\n if(region==3)col=mix(tex,tint.rgb*1.1*detail,.12);\n if(region==5)col=mix(tex,tint.rgb*.85*detail,.1);')
+
+# 0.38: portals, forklift Karcher, bar counter, health potions
+r(' else if(edge==2)p={rnd(-31,31),25,0};\n else p={edge?34.f:-34.f,rnd(-21,22),0};\n if(stage==RIDGE&&!inside)p={side()*34.f,clamp(hero.y+rnd(-5,5),-21.5f,21.5f)};',' else{const V& q=portalAt[rng()%8];p=q+V{q.x>0?-1.2f:q.x<0?1.2f:rnd(-1.5,1.5),q.y>20?-1.2f:rnd(-1.4,1.4),0};}\n if(stage==RIDGE&&!inside){float best=1e9;V w{};for(auto& q:portalAt)if(q.x*side()>0&&fabsf(q.y-hero.y)<best){best=fabsf(q.y-hero.y);w=q;}\n p={side()*33.f,clamp(w.y+rnd(-1.4,1.4),-21.5f,21.5f)};}')
+r('void addGuest(bool inside=false){','// 0.38: portals the crowd runs out of (left and right walls, far wall).\nconst V portalAt[8]={{-34.6f,-14,0},{-34.6f,0,0},{-34.6f,14,0},{34.6f,-14,0},{34.6f,0,0},{34.6f,14,0},{-15,25.8f,0},{15,25.8f,0}};\nvoid addGuest(bool inside=false){')
+r(' if(cleanX<36){V p={cleanX,cleanY};box(p+Z*1.19,.91,3.2,1.04,0xfcac15);box(p+Z*2.29,.58,2.75,.23,ink);',' if(cleanX<36){V p={cleanX,cleanY};int kf=propsOk?propId("karcher"):-1;\n if(kf>=0)propYaw(kf,p-X*1.6f,0,1.5f);else{box(p+Z*1.19,.91,3.2,1.04,0xfcac15);box(p+Z*2.29,.58,2.75,.23,ink);}')
+r(' float x=i;box({x,-24.7f,1.2},1.02,1.05,1.2,materials?0x3e1e10:0x321b2d,materials?40:0);\n box({x,-24.6f,2.45},1.015,1.14,.105,materials?0x5a3220:0x563632,materials?40:0);\n box({x,-23.624f,2.11},1.01,.049,.044,gold,1);\n box({x,-23.62f,.21},1.01,.052,.068,pink,1);',' float x=i;int bm=propsOk?propId("barmod"):-1;\n if(bm>=0){propAt(bm,{x,-24.7f,0},X*1.236f,Y*-2.85f,Z*2.66f);box({x,-23.66f,.21},1.01,.052,.068,pink,1);}\n else{\n box({x,-24.7f,1.2},1.02,1.05,1.2,materials?0x3e1e10:0x321b2d,materials?40:0);\n box({x,-24.6f,2.45},1.015,1.14,.105,materials?0x5a3220:0x563632,materials?40:0);\n box({x,-23.624f,2.11},1.01,.049,.044,gold,1);\n box({x,-23.62f,.21},1.01,.052,.068,pink,1);}')
+r(' if(propsOk)for(int s=-1;s<=1;s++){V c={s*20.5f,-27.9f,4.45f};',' if(propsOk){int pt=propId("portal");\n for(int i=0;i<8;i++){const V& q=portalAt[i];if(!visible(q,6))continue;float yaw=i<3?0.f:i<6?pi:-pi*.5f;\n propYaw(pt,q,yaw+pi*.5f,1.f);float pulse=.55f+.45f*sinf(clockT*3+i);\n spot(q+Z*1.6f+V{q.x>0?-.8f:q.x<0?.8f:0,q.y>20?-.8f:0,0},2.6f,i%2?0x5cff3a:0xa040ff,.6f+.5f*pulse);}}\n if(propsOk)for(int s=-1;s<=1;s++){V c={s*20.5f,-27.9f,4.45f};')
+r('struct Gem{V p,v;float age;int value;};vector<Gem> gems;','struct Gem{V p,v;float age;int value;};vector<Gem> gems;\nstruct Potion{V p;float age;};vector<Potion> potions;')
+r(' spawnGem(p+Z*(standing(e)+.9f),(e.type==0?40:20)*(100+5*ranks[7])/100);',' spawnGem(p+Z*(standing(e)+.9f),(e.type==0?40:20)*(100+5*ranks[7])/100);\n if(advanceRun()&&noiseFX()<.06f&&potions.size()<40)potions.push_back({V{p.x,p.y,0}+dir(noiseFX()*6.28f)*.6f,0});')
+r(' if(!runMode())return;\n // The Kärcher comes by itself',' // Health potions: picked up by walking over them (+25 HP), they wait 40 s.\n for(int i=int(potions.size())-1;i>=0;--i){auto& q=potions[i];q.age+=dt;\n if(V{hero.x-q.p.x,hero.y-q.p.y}.len()<1.1f&&hp<maxHP()){hp=min(maxHP(),hp+25);cue(10,.6f);burst(q.p+Z*.5f,0xff3050);potions[i]=potions.back();potions.pop_back();continue;}\n if(q.age>40){potions[i]=potions.back();potions.pop_back();}}\n if(!runMode())return;\n // The Kärcher comes by itself')
+r(' for(auto& m:gems){float a=clockT*5+m.value;',' {int pi_=propId("potion");for(auto& q:potions){if(!visible(q.p,1))continue;float h=pathHeight(q.p),bob=.12f+.06f*sinf(clockT*3+q.p.x);\n V at=q.p+Z*(h+bob);if(pi_>=0)propYaw(pi_,at,clockT*1.2f+q.p.y,1.5f);else add(3,at+Z*.25f,X*.15f,Y*.15f,Z*.25f,0xff2040,1);\n spot(V{q.p.x,q.p.y,h+.03f},.9f,0xff2848,.55f+.25f*sinf(clockT*5+q.p.x));}}\n for(auto& m:gems){float a=clockT*5+m.value;')
+r(' for(auto& m:gems)sprite(m.p,.55f+.1f*sinf(clockT*9+m.value),0,0,0,1,1,1.f,.15f,.25f,.8f);',' for(auto& m:gems)sprite(m.p,.55f+.1f*sinf(clockT*9+m.value),0,0,0,1,1,1.f,.15f,.25f,.8f);\n for(auto& q:potions)sprite(q.p+Z*(pathHeight(q.p)+.45f),.8f+.1f*sinf(clockT*4+q.p.x),0,0,0,1,1,1.f,.2f,.3f,.45f);')
+r('if(gems.empty()||!glowTex)return;','if((gems.empty()&&potions.empty())||!glowTex)return;')
+r('void clearGore(){gibs.clear();gore.clear();pools.clear();gems.clear();','void clearGore(){gibs.clear();gore.clear();pools.clear();gems.clear();potions.clear();')
+
+r('struct Gem{V p,v;float age;int value;};vector<Gem> gems;\nstruct Potion{V p;float age;};vector<Potion> potions;','struct Gem{V p,v;float age;int value;};vector<Gem> gems;')
+r('void gibKill(int j,V push);void spawnGem(V p,int value);','struct Potion{V p;float age;};vector<Potion> potions;\nvoid gibKill(int j,V push);void spawnGem(V p,int value);')
+
+
+# 0.38: the hero mesh comes from people.dat
+r('GLuint djVA,djVB; vector<short> neutral,posed,jog;vector<Inst> djDraw;','GLuint djVA,djVB; vector<short> neutral,posed,jog;vector<Inst> djDraw;int heroDancer=0;bool bossHero=false;// 0.38: the hero is body 2 of people.dat (The Boss)')
+r(' if(&d==dancers){\n neutral.assign(',' if(&d==dancers||(bossHero&&&d==dancers+6)){if(&d!=dancers)heroDancer=6;\n neutral.assign(')
+r(' d.nv=nv;d.ni=ni;uploadMesh(d,ix,data,lod<2);}',' d.nv=nv;d.ni=ni;bossHero=b==0&&lod==0&&sex==0;uploadMesh(d,ix,data,lod<2);bossHero=false;}')
+r(' auto& d=dancers[0];auto& v=djDraw.empty()?d.poses[djFrame]:djDraw;if(v.empty())return;',' auto& d=dancers[heroDancer];auto& v=djDraw.empty()?d.poses[djFrame]:djDraw;if(v.empty())return;')
+r(' DrawElementsInstancedBaseVertex(GL_TRIANGLES,dancers[0].ni,GL_UNSIGNED_SHORT,0,1,0);',' DrawElementsInstancedBaseVertex(GL_TRIANGLES,dancers[heroDancer].ni,GL_UNSIGNED_SHORT,0,1,0);',2)
+
+r(' d.nv=nv;d.ni=ni;bossHero=b==0&&lod==0&&sex==0;uploadMesh(d,ix,data,lod<2);bossHero=false;}',' d.nv=nv;d.ni=ni;uploadMesh(d,ix,data,lod<2);\n if(b==0&&lod==0&&sex==0){\n // 0.38: the hero (aimed arms, jog) is The Boss from people.dat instead of Brian.\n heroDancer=6;neutral.assign(data.begin()+139*nv*10,data.begin()+140*nv*10);posed=neutral;jog.assign(data.begin()+140*nv*10,data.begin()+168*nv*10);\n GLuint heb;GenVertexArrays(1,&djVA);BindVertexArray(djVA);GenBuffers(1,&heb);BindBuffer(GL_ELEMENT_ARRAY_BUFFER,heb);\n BufferData(GL_ELEMENT_ARRAY_BUFFER,ix.size()*2,ix.data(),GL_STATIC_DRAW);\n GenBuffers(1,&djVB);BindBuffer(GL_ARRAY_BUFFER,djVB);BufferData(GL_ARRAY_BUFFER,posed.size()*2,posed.data(),GL_STREAM_DRAW);\n for(int i:{0,1,7}){EnableVertexAttribArray(i);VertexAttribPointer(i,i==7?1:3,GL_SHORT,false,20,(void*)(size_t)(i==7?12:i*6));}\n EnableVertexAttribArray(8);VertexAttribPointer(8,3,GL_SHORT,false,20,(void*)14);\n BindBuffer(GL_ARRAY_BUFFER,ib);\n EnableVertexAttribArray(9);VertexAttribPointer(9,3,GL_FLOAT,false,sizeof(Inst),(void*)64);VertexAttribDivisor(9,1);\n for(int i=2;i<=6;i++){EnableVertexAttribArray(i);VertexAttribPointer(i,i==6?4:3,GL_FLOAT,false,sizeof(Inst),(void*)(size_t)((i-2)*12));VertexAttribDivisor(i,1);}}}')
+r(' if(&d==dancers||(bossHero&&&d==dancers+6)){if(&d!=dancers)heroDancer=6;\n neutral.assign(',' if(&d==dancers){\n neutral.assign(')
+
 # version
 s=s.replace("/   0.37   /   Gear","/   0.38   /   Gore").replace("BUILD  0.37","BUILD  0.38").replace("К версии 0.37","К версии 0.38")
 p.write_text(s,'utf8');print('ok')
@@ -315,7 +352,7 @@ p.write_text(s,'utf8');print('ok')
 s=open(p,encoding='utf8').read()
 TEST=r'''
  if(testing&&strstr(args,"--testgore")){
- log<<"props "<<props.size()<<" ok "<<propsOk<<endl;if(!propsOk)return 200;
+ log<<"props "<<props.size()<<" ok "<<propsOk<<" bodies "<<extraBodies<<" hero body "<<bodyOf(10)<<" dancer "<<heroDancer<<" sex2 "<<bodySex[2]<<endl;if(!propsOk)return 200;
  beginMode(RIDGE);guests.clear();spawnCD=1e9;waveAge=-100;autoFire=false;crowdStop=true;hero={0,-8,0};aim=pi*.5f;inv=1;hp=100;
  auto crowd=[&](V c,int n){for(int j=0;j<n;j++){Guest g{};g.p=c+V{(j%4-1.5f)*.9f,(j/4-1.5f)*.9f,0};g.type=1+j%9;g.life=1;g.seed=j*1.37f;guests.push_back(g);}};
  auto run=[&](float sec){for(float t=0;t<sec;t+=1/120.f){step(1/120.f);inv=1;hp=100;}};
@@ -353,3 +390,8 @@ a=' if(testing&&strstr(args,"--testspray")){'
 assert s.count(a)==1
 s=s.replace(a,TEST+a)
 open(p,'w',encoding='utf8').write(s);print('test ok')
+
+# test additions (potions, close looks) after the test block exists
+s=open(p,encoding='utf8').read()
+r(' // The club with the new furniture and LED wall; guns point forward.\n overview=false;hero={0,-20,0};run(.2f);render();hud();snap("club_bar.bmp");',' // Health potions: pick one up when hurt.\n heroCarried=false;cleanX=100;hero={0,0,0};potions.push_back({V{.5f,0,0},0});potions.push_back({V{3,1,0},0});potions.push_back({V{-3,-1,0},0});\n render();hud();snap("gore_potions.bmp");hp=50;for(int i=0;i<4;i++){step(1/120.f);}\n log<<"potion hp "<<hp<<" left "<<potions.size()<<endl;if(hp<74||potions.size()!=2)return 205;\n // Close looks: portal, Kärcher, bar counter (camera behind the hero).\n int cm0=camMode;camMode=3;\n auto look=[&](V h,float yaw,const char* f){hero=h;aim=yaw;lookYaw=yaw;lookPitch=-.18f;for(int i=0;i<30;i++)cameraTick(1/60.f);render();hud();snap(f);};\n look({-28,0,0},pi,"close_portal.bmp");look({0,-19,0},-pi*.5f,"close_bar.bmp");\n cleanX=-4;cleanY=6;look({4,6,0},pi,"close_karcher.bmp");cleanX=100;camMode=cm0;\n // The club with the new furniture and LED wall; guns point forward.\n overview=false;hero={0,-20,0};run(.2f);render();hud();snap("club_bar.bmp");')
+open(p,'w',encoding='utf8').write(s);print('test2 ok')

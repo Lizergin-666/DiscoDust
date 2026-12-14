@@ -62,7 +62,7 @@ def body(female,bind):
  for i,n in enumerate(names):
   if n not in MAPB:continue
   kids=[c for c in range(len(names)) if par[c]==i and names[c] in DIRS]
-  if n in PREF:kids=[names.index(PREF[n])]
+  if n in PREF and PREF[n] in names:kids=[names.index(PREF[n])]
   if kids:A[i]=align(H[kids[0]]-H[i],bind[DIRS[names[kids[0]]]][:3,3]-bind[MAPB[n]][:3,3])
  return z,names,par,H,p,A
 def align(a,b):

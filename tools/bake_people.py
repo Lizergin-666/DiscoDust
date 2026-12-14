@@ -8,7 +8,7 @@ import sys,os,subprocess,struct,tempfile,shutil
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 here=Path(__file__).resolve().parent;game=here.parent;src=Path(sys.argv[1]).resolve();mix=str(Path(sys.argv[2]).resolve())
-BODIES=[('Remy_3000',0),('James_3000',0),('Leonard_3000',0),('Louise_3000',1),('Kate_3000',1),('Sophie_3000',1)]
+BODIES=[('Boss_3000',0),('Prisoner_3000',0),('Granny_3000',1),('Jackie_3000',1),('Girlscout_3000',1),('Ortiz_3000',0)]  # 0.38: hero The Boss + enemies (Mixamo)
 def bake(item):
  name,sex=item;tmp=Path(tempfile.mkdtemp(prefix='ppl_',dir=game))
  env=dict(os.environ,BAKE_BODY=name,BAKE_SEX=str(sex))
