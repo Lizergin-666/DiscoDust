@@ -121,11 +121,11 @@ GLuint program(const char* v,const char* f){
 GLuint floorP,modelP,vao,ib;
 struct Inst{V o,a,b,c,rgb;float kind;V fit{};};
 bool couture=true,showroom=false;
-int pickLook=10;float turn=0;
+int pickLook=10;float turn=0;int galCat=0,galPick=0;float galZoom=1;V weaponLo[6],weaponHi[6];
 constexpr int meshes=256;
 // Weapon models: each colour part of each weapon is one mesh (index >= 11).
 struct WeaponPart{int k;V color;};
-struct PropPart{int k,layer;bool shiny;V tint;};struct Prop{string name;vector<PropPart> parts;};vector<Prop> props;vector<float> uvCPU;bool propsOk=false;vector<WeaponPart> weaponParts[6];bool weaponModels=false;
+struct PropPart{int k,layer;bool shiny;V tint;};struct Prop{string name;vector<PropPart> parts;V lo{1e9f,1e9f,1e9f},hi{-1e9f,-1e9f,-1e9f};};vector<Prop> props;vector<float> uvCPU;bool propsOk=false;vector<WeaponPart> weaponParts[6];bool weaponModels=false;
 const float weaponLen[6]={.42f,1.f,1.f,1.05f,.86f,.86f},weaponGrip[6]={.2f,.3f,.24f,.3f,.3f,.3f},weaponLift[6]={.0f,.08f,.02f,.06f,.06f,.06f};
 bool depthStyle=true;vector<Inst> core;vector<Inst> group[meshes];int first[meshes],num[meshes];
 vector<V> meshCPU;
@@ -944,7 +944,7 @@ void main(){
  for(int g=0;g<6&&ok;g++){int parts=0;ok=fread(&parts,4,1,w)==1;
  for(int p=0;p<parts&&ok;p++){float c[3];int nt=0;ok=fread(c,4,3,w)==3&&fread(&nt,4,1,w)==1&&nt>0&&nt<100000;if(!ok)break;
  vector<float> t(size_t(nt)*18);ok=fread(t.data(),4,t.size(),w)==t.size();if(!ok||next>=meshes)break;
- first[next]=verts.size()/2;for(size_t i=0;i<t.size();i+=6){verts.push_back({t[i],t[i+1],t[i+2]});verts.push_back({t[i+3],t[i+4],t[i+5]});}
+ first[next]=verts.size()/2;for(size_t i=0;i<t.size();i+=6){if(!p&&weaponParts[g].empty()&&i==0){weaponLo[g]={1e9f,1e9f,1e9f};weaponHi[g]={-1e9f,-1e9f,-1e9f};}weaponLo[g]={min(weaponLo[g].x,t[i]),min(weaponLo[g].y,t[i+1]),min(weaponLo[g].z,t[i+2])};weaponHi[g]={max(weaponHi[g].x,t[i]),max(weaponHi[g].y,t[i+1]),max(weaponHi[g].z,t[i+2])};verts.push_back({t[i],t[i+1],t[i+2]});verts.push_back({t[i+3],t[i+4],t[i+5]});}
  num[next]=verts.size()/2-first[next];weaponParts[g].push_back({next,{c[0],c[1],c[2]}});next++;}}
  fclose(w);weaponModels=ok;}
  // 0.38: textured props and gore pieces (tools/bake_props.py).
@@ -961,7 +961,7 @@ void main(){
  for(int q=0;q<np&&ok;q++){int lay=0,sh=0,nv=0;float tn[3];ok=fread(&lay,4,1,pf)==1&&fread(&sh,4,1,pf)==1&&fread(tn,4,3,pf)==3&&fread(&nv,4,1,pf)==1&&nv>0&&nv<300000;
  if(!ok)break;vector<float> t(size_t(nv)*8);ok=fread(t.data(),4,t.size(),pf)==t.size();if(!ok||next>=meshes)break;
  uvCPU.resize(verts.size(),0.f);first[next]=verts.size()/2;
- for(size_t i=0;i<t.size();i+=8){verts.push_back({t[i],t[i+1],t[i+2]});verts.push_back({t[i+3],t[i+4],t[i+5]});uvCPU.push_back(t[i+6]);uvCPU.push_back(t[i+7]);}
+ for(size_t i=0;i<t.size();i+=8){pr.lo={min(pr.lo.x,t[i]),min(pr.lo.y,t[i+1]),min(pr.lo.z,t[i+2])};pr.hi={max(pr.hi.x,t[i]),max(pr.hi.y,t[i+1]),max(pr.hi.z,t[i+2])};verts.push_back({t[i],t[i+1],t[i+2]});verts.push_back({t[i+3],t[i+4],t[i+5]});uvCPU.push_back(t[i+6]);uvCPU.push_back(t[i+7]);}
  num[next]=verts.size()/2-first[next];pr.parts.push_back({next,lay,sh!=0,V{tn[0],tn[1],tn[2]}});next++;}
  props.push_back(pr);}
  fclose(pf);propsOk=ok&&!props.empty();}
@@ -2187,7 +2187,7 @@ void goreTick(float dt){
  if(q.age>40){potions[i]=potions.back();potions.pop_back();}}
  if(!runMode())return;
  // The Kärcher comes by itself once a minute, straight along the hero's row.
- if(cleanX>=36){karcherT+=dt;if(karcherT>=60){karcherT=0;cleanCD=0;clean();}}
+ if(cleanX>=36&&!crowdStop){karcherT+=dt;if(karcherT>=60){karcherT=0;cleanCD=0;clean();}}
  if(cleanX<36){
  auto inStrip=[&](V q,float back,float front){return fabsf(q.y-cleanY)<3.6f&&q.x>cleanX-back&&q.x<cleanX+front;};
  for(int i=int(gore.size())-1;i>=0;--i)if(inStrip(gore[i].p,.4f,2.2f)){gore[i]=gore.back();gore.pop_back();}
@@ -2932,18 +2932,57 @@ void decor(){
  glowLine(d-X*(1.2f+q),d+X*(1.2f+q),1+q,0xa0b2ef,.016f*sinf(q*1.12f));}}}
  }
 }
+// ===== Gallery: heroes, monsters, weapons and props, drawn by the game's own shader and lamps =====
+const int galHeroes[]={10,11},galMonsters[]={0,1,2,4,5};
+int galCount(int c){return c==0?2:c==1?5:c==2?6:int(props.size());}
+void galSync(){int n=galCount(galCat);if(n<=0){galPick=0;return;}galPick=(galPick%n+n)%n;if(galCat==0)pickLook=galHeroes[galPick];if(galCat==1)pickLook=galMonsters[galPick];}
+wstring galName(){
+ if(galCat==0)return pickLook==10?L"The Boss   /   герой":L"Бармен   /   персонал";
+ if(galCat==1){const wchar_t* m[]={L"Заключённый",L"Бабуля-спортсменка",L"Ортис",L"Заключённый",L"Джеки",L"Скаутша",L"Ортис",L"Заключённый",L"Бабуля-спортсменка",L"Ортис"};return pickLook<10?m[pickLook]:L"";}
+ if(galCat==2)return kits[galPick].name;
+ if(galPick>=int(props.size()))return L"";
+ static const pair<const char*,const wchar_t*> tr[]={{"sofa",L"Диван"},{"table",L"Стол"},{"stool",L"Табурет"},{"bottle0",L"Бутылка 1"},{"bottle1",L"Бутылка 2"},{"bottle2",L"Бутылка 3"},{"bottle3",L"Бутылка 4"},
+  {"goblet0",L"Кубок 1"},{"goblet1",L"Кубок 2"},{"goblet2",L"Кубок 3"},{"karcher",L"Керхер"},{"potion",L"Зелье здоровья"},{"portal",L"Портал"},{"barmod",L"Модуль барной стойки"},
+  {"heart",L"Сердце"},{"lungs",L"Лёгкие"},{"hand",L"Кисть"},{"arm",L"Рука"},{"leg",L"Нога"},{"head",L"Голова"},{"bonearm",L"Кость руки"},{"boneleg",L"Кость ноги"},{"pelvis",L"Таз"},
+  {"ribcage",L"Грудная клетка"},{"spine",L"Позвоночник"},{"skull",L"Череп"},{"bone",L"Кость"},{"bonepile",L"Куча костей"},{"meat0",L"Мясо 1"},{"meat1",L"Мясо 2"},{"meat2",L"Мясо 3"},{"meat3",L"Мясо 4"}};
+ for(auto& t:tr)if(props[galPick].name==t.first)return t.second;
+ return wstring(props[galPick].name.begin(),props[galPick].name.end());}
+float galSize=0;
+void beginMode(Stage s);
+void openGallery(){beginMode(CLUB);showroom=true;guests.clear();turn=0;galZoom=1;galSync();}
+void colorGrade();
+bool toScreen(V p,float& x,float& y,float& unit);
 void lineup(){
- cam={0,-1.24f};cw=max(4.15f,2.32f*width/height);ch=cw*height/width/.774f;
- for(int i=-1;i<=1;i++){
- int id=(pickLook+11+i)%11;
- V p={i*2.36f,0};
-
- person(p,pi*.5f+turn+.21f*sinf(clockT*.72f)-i*.35f,id,.12f*sinf(clockT*2),0,0,false,true);}
- // Tilt models towards the viewer for the character inspection camera.
- for(int k:{1,2,3,6,7,8,9,10})for(auto& a:group[k]){
+ float spin=turn+.21f*sinf(clockT*.72f);
  auto t=[](V v){return V{v.x,.8944f*v.y-.4472f*v.z,.4472f*v.y+.8944f*v.z};};
- a.o=t(a.o);a.a=t(a.a);a.b=t(a.b);a.c=t(a.c);}
+ float bottom=0,top=2.05f,halfW=.5f;
+ if(galCat<2){
+  galSize=1.8f;
+  person({0,0},pi*.5f+spin,pickLook,.12f*sinf(clockT*2),0,0,false,true);
+ }else{
+  bool gun=galCat==2;int i=galPick;
+  V lo=gun?weaponLo[i]:(i<int(props.size())?props[i].lo:V{}),hi=gun?weaponHi[i]:(i<int(props.size())?props[i].hi:V{});
+  V e=hi-lo;float ext=max({e.x,e.y,e.z,.01f}),s=1.4f/ext;galSize=gun?ext*weaponLen[i]:ext;
+  float a=pi*.5f+spin+clockT*.35f;V f=dir(a),sd=cross(Z,f);V ax=f*s,ay=sd*s,az=Z*s;
+  float z0=gun?.5f:0.f;
+  V o=(ax*((lo.x+hi.x)*.5f)+ay*((lo.y+hi.y)*.5f))*-1.f+Z*(z0-lo.z*s);
+  if(gun){for(auto& wp:weaponParts[i])group[wp.k].push_back({o,ax,ay,az,wp.color,0});}
+  else propAt(i,o,ax,ay,az);
+  bottom=z0;top=z0+e.z*s;halfW=.7f;}
+ // Frame the model: fit its height and width on screen, then centre it between the tabs and the name bar.
+ cw=3.f;cam={0,0};
+ for(int pass=0;pass<2;pass++){
+  ch=cw*height/width/.774f;
+  float x0,y0,u0,x1,y1,u1,xa,ya,ua;cam={0,0};
+  V mid=Z*((bottom+top)*.5f);
+  toScreen(t(Z*bottom),x0,y0,u0);toScreen(t(Z*top),x1,y1,u1);toScreen(t(mid+X*halfW),xa,ya,ua);
+  float sy=fabsf(y1-y0),sx=fabsf(xa)*2;
+  if(pass==0){float k=max({sy/(galCat<2?1.02f:1.3f),sx/1.1f,.05f});cw*=k/galZoom;continue;}
+  float ym,yn,um;toScreen(t(mid),xa,ym,um);cam={0,1.f};toScreen(t(mid),xa,yn,um);
+  float slopeY=yn-ym;cam={0,fabsf(slopeY)>1e-5f?(-.08f-ym)/slopeY:0.f};}
+ for(int k=1;k<meshes;k++){if(k==4||k==5)continue;for(auto& a:group[k]){a.o=t(a.o);a.a=t(a.a);a.b=t(a.b);a.c=t(a.c);}}
  paint();
+ colorGrade();
 }
 int loadTGA(const wstring& path,GLuint& tex){
  FILE* f=_wfopen(path.c_str(),L"rb");if(!f)return 0;
@@ -3185,7 +3224,7 @@ wstring n(int q){return to_wstring(q);}
 wstring dec(double f){wchar_t b[64];swprintf(b,64,L"%.1f",f);return b;}
 wstring gpuName(){auto g=gpu.substr(0,gpu.find('/'));if(g.find("NVIDIA ")==0)g.erase(0,7);return wstring(g.begin(),g.end());}
 double nowS(){return GetTickCount64()/1000.0;}
-int rows(){return slotsOpen?SLOTS+1:settingsOpen?7:stage==MENU?7:pauseGame?5:2;}
+int rows(){return slotsOpen?SLOTS+1:settingsOpen?7:stage==MENU?8:pauseGame?5:2;}
 wstring settingsPath(){wchar_t p[MAX_PATH];GetModuleFileNameW(nullptr,p,MAX_PATH);wstring d(p);return d.substr(0,d.find_last_of(L"\\")+1)+L"settings.cfg";}
 void loadSettings(){if(testing)return;FILE* f=_wfopen(settingsPath().c_str(),L"r");if(!f)return;float v;if(fscanf(f,"mouse %f",&v)==1)mouseSens=clamp(v,.25f,3.f);
  int lk;float hd,el,zm,px,py,b1,g1,s1;if(fscanf(f," cam %d %f %f %f %f %f",&lk,&hd,&el,&zm,&px,&py)==6){camLocked=lk;heading=hd;elevation=clamp(el,25.f,88.f);topZoom=clamp(zm,.5f,2.3f);camPan={clamp(px,-10.f,10.f),clamp(py,-10.f,10.f)};}
@@ -3202,7 +3241,8 @@ void nudgeVideo(int row,int d){
  if(row==3)mouseSens=clamp(roundf((mouseSens+.25f*d)*4)/4,.25f,3.f);
  saveSettings();}
 void nudgeSens(int d){mouseSens=clamp(roundf((mouseSens+.25f*d)*4)/4,.25f,3.f);saveSettings();}
-float menuTop(){return stage==MENU?302:stage==RESULT?456:354;}
+float rowStep(){return stage==MENU&&!slotsOpen&&!settingsOpen?38.f:60.f;}
+float menuTop(){return stage==MENU?(slotsOpen||settingsOpen?302:286):stage==RESULT?456:354;}
 wstring shadowLabel(){
  return (lights==0?wstring(L"ВЫКЛ"):lights==1?wstring(L"СВЕТ"):lights==2?wstring(L"AO"):wstring(L"СВЕТ + AO"))+(lights?(softHigh?L"   HIGH":L"   STD"):L"");
 }
@@ -3396,24 +3436,27 @@ void hud(){
  if(stage!=BENCH){rect(w-347,221,328,32,ink,.78);txt(w-332,243,freezeScene?L"G    Продолжить":L"G    Стоп-кадр",freezeScene?gold:ivory,3);
  if(runMode()&&!pauseGame){
  rect(w-190,221,171,32,crowdStop?gold:0x184247,.98f);
- txt(w-180,243,crowdStop?L"F5   Пустить толпу":L"F5   Стоп толпы",crowdStop?ink:cyan,3);}}
+ txt(w-180,243,crowdStop?L"F5   Пустить толпу":L"F5   Стоп толпы",crowdStop?ink:cyan,3);
+ if(crowdStop&&!freezeScene){rect(w-347,256,328,32,ink,.78);txt(w-332,278,L"Толпа стоит, Керхер ждёт",gold,3);}}}
 
  }
  if(showroom&&!pauseGame){
  const wchar_t* names[]={L"Купидон",L"Хром",L"Рейвер",L"Барон",L"Фуксия",L"Лагуна",L"Ирокез",L"Маэстро",L"Диско",L"Индиго",L"Диджей"};
- txt(40,54,L"DISCO MORTIS   /   КОСТЮМЕРНАЯ",gold,1);
- txt(40,90,wstring(L"0   DJ     /     Mixamo    ")+L"     "+n(fps)+L" FPS",cyan);
+ (void)names;txt(40,54,L"DISCO MORTIS   /   ГАЛЕРЕЯ",gold,1);
+ const wchar_t* cats[]={L"Герои",L"Монстры",L"Оружие",L"Предметы"};
+ for(int c=0;c<4;c++){rect(40+c*176,72,166,36,c==galCat?cyan:ink,.88f);txt(54+c*176,97,n(c+1)+L"   "+cats[c],c==galCat?ink:ivory,3);}
+ txt(40,146,n(fps)+L" FPS",cyan);
  const wchar_t* motions[]={L"Покой",L"Танец",L"Бег",L"Спринт",L"Подъём",L"Кувырок"};
- txt(40,124,L"X   "+wstring(motions[clip])+L"       I   "+(metalFloor?L"Metal Plate":L"Глянец"),ivory,3);
- rect(0,h-100,w,100,ink,.87);txt(40,h-61,n(pickLook+1)+L" / 11      "+names[pickLook],ivory,1);
- txt(40,h-23,L"Влево / вправо   Персонаж      A / D   Поворот      X   Движение      Y   В меню");
+ txt(40,178,(galCat<2?L"X   "+wstring(motions[clip])+L"       ":wstring())+L"I   "+(metalFloor?L"Metal Plate":L"Глянец"),ivory,3);
+ rect(0,h-100,w,100,ink,.87);txt(40,h-61,n(galPick+1)+L" / "+n(galCount(galCat))+L"      "+galName()+(galCat>=2?L"      "+dec(galSize)+L" м":wstring()),ivory,1);
+ txt(40,h-23,L"1-4   Раздел      Влево / вправо   Модель      A / D   Поворот      Колесо   Ближе / дальше      X   Движение      Y / Esc   В меню");
  return;}
  if(stage==MENU||pauseGame||stage==RESULT||stage==END){
  rect(0,0,w,h,0x04030d,.21);rect(0,0,556,h,0x080611,.91);rect(49,62,53,5,pink);
  txt(49,103,L"BERLIN     /     SIDE A     /     02:46",gold);
  txt(45,177,L"DISCO MORTIS",ivory,2);
  if(stage==MENU){
- txt(w-332,315,L"Y    Костюмерная",gold,1);txt(w-332,348,L"I    Покрытие пола",cyan);
+ txt(w-332,315,L"Y    Галерея",gold,1);txt(w-332,348,L"I    Покрытие пола",cyan);
  txt(50,225,L"Пластинка на 666 минут. Первый дроп.",ivory,1);
  txt(50,258,L"Все хотят поговорить с диджеем. Лично.",cyan);
  }else if(stage==RESULT){
@@ -3424,14 +3467,14 @@ void hud(){
  }else{
  txt(50,232,pauseGame?L"ПАУЗА":L"СЕТ ОКОНЧЕН",pink,1);
  txt(50,279,L"Время   "+n(age)+L" с       Выбыло   "+n(kills)+L"       На ногах   "+n(guests.size()));}
- const wchar_t* labels[]={L"01     СТЕНА   /   НОВЫЙ РЕЖИМ",L"02     НАЧАТЬ СЕТ",L"03     ОСМОТР КЛУБА",L"04     ТЕСТ ГРАФИКИ   /   30 с",L"",L"06     ЗАГРУЗИТЬ ИГРУ",L"07     ВЫХОД"};
- for(int i=0;i<rows();i++){float y=menuTop()+i*60;bool active=focus==i;
- rect(50,y,slotsOpen?620:445,49,active?cyan:0x242034);txt(70,y+32,slotsOpen?(i==SLOTS?wstring(L"НАЗАД"):slotLabel(i)):settingsOpen?(i==0?L"ЯРКОСТЬ     <   "+n(int(roundf(bright*100)))+L"%   >":i==1?L"ГАММА       <   "+n(int(roundf(gammaV*100)))+L"%   >":i==2?L"ЦВЕТ        <   "+n(int(roundf(satV*100)))+L"%   >":i==3?L"МЫШЬ        <   "+n(int(roundf(mouseSens*100)))+L"%   >":i==4?L"ПРИЦЕЛ      <   "+wstring(aimMode==0?L"ровный":aimMode==1?L"по поверхности, плавно":L"по поверхности, точно")+L"   >":i==5?L"БЕССМЕРТИЕ  <   "+wstring(godMode?L"вкл":L"выкл")+L"   >":wstring(L"НАЗАД")):stage!=MENU&&pauseGame?(i==0?wstring(L"ПРОДОЛЖИТЬ"):i==1?wstring(L"СОХРАНИТЬ"):i==2?wstring(L"ЗАГРУЗИТЬ"):i==3?wstring(L"НАСТРОЙКИ"):wstring(L"В МЕНЮ")):stage==MENU?(i==4?L"05     МЫШЬ   <   "+n(int(roundf(mouseSens*100)))+L"%   >":wstring(labels[i])):i?L"В МЕНЮ":pauseGame?L"ПРОДОЛЖИТЬ":L"ЕЩЁ РАЗ",active?ink:ivory);}
+ const wchar_t* labels[]={L"01     СТЕНА   /   НОВЫЙ РЕЖИМ",L"02     НАЧАТЬ СЕТ",L"03     ОСМОТР КЛУБА",L"04     ТЕСТ ГРАФИКИ   /   30 с",L"",L"06     ЗАГРУЗИТЬ ИГРУ",L"07     ГАЛЕРЕЯ",L"08     ВЫХОД"};
+ for(int i=0;i<rows();i++){float st=rowStep(),y=menuTop()+i*st;bool active=focus==i;
+ rect(50,y,slotsOpen?620:445,st-11,active?cyan:0x242034);txt(70,y+(st<60?25.f:32.f),slotsOpen?(i==SLOTS?wstring(L"НАЗАД"):slotLabel(i)):settingsOpen?(i==0?L"ЯРКОСТЬ     <   "+n(int(roundf(bright*100)))+L"%   >":i==1?L"ГАММА       <   "+n(int(roundf(gammaV*100)))+L"%   >":i==2?L"ЦВЕТ        <   "+n(int(roundf(satV*100)))+L"%   >":i==3?L"МЫШЬ        <   "+n(int(roundf(mouseSens*100)))+L"%   >":i==4?L"ПРИЦЕЛ      <   "+wstring(aimMode==0?L"ровный":aimMode==1?L"по поверхности, плавно":L"по поверхности, точно")+L"   >":i==5?L"БЕССМЕРТИЕ  <   "+wstring(godMode?L"вкл":L"выкл")+L"   >":wstring(L"НАЗАД")):stage!=MENU&&pauseGame?(i==0?wstring(L"ПРОДОЛЖИТЬ"):i==1?wstring(L"СОХРАНИТЬ"):i==2?wstring(L"ЗАГРУЗИТЬ"):i==3?wstring(L"НАСТРОЙКИ"):wstring(L"В МЕНЮ")):stage==MENU?(i==4?L"05     МЫШЬ   <   "+n(int(roundf(mouseSens*100)))+L"%   >":wstring(labels[i])):i?L"В МЕНЮ":pauseGame?L"ПРОДОЛЖИТЬ":L"ЕЩЁ РАЗ",active?ink:ivory);}
  if(slotFlash>nowS())txt(50,menuTop()-18,slotNote,cyan,3);
  else if(slotsOpen)txt(50,menuTop()-18,slotsOpen==1?L"СОХРАНИТЬ   /   выбери слот":L"ЗАГРУЗИТЬ   /   выбери слот",gold,3);
  txt(50,h-112,physical?L"P   Физика суставов   /   T в игре: тест трёх падений":L"P   Простое падение   /   T в игре: тест трёх падений",gold,3);
  txt(50,h-86,L"F11   Полный экран       Q   Эффекты       M   Звук",ivory,3);
- txt(50,h-52,L"BUILD  0.38    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
+ txt(50,h-52,L"BUILD  0.39    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
  }else{
  if(slotFlash>nowS())txt(640,200,slotNote,cyan,3);
  rect(19,18,325,98,ink,.84);txt(36,45,stage==CLUB?L"ОСМОТР":stage==BENCH?L"ТЕСТ   "+n(30-int(age))+L" с":L"DJ   /   "+n(kills)+L" KO",gold);
@@ -3561,7 +3604,8 @@ void chooseMenu(){
  if(pauseGame&&stage!=MENU&&focus==3){settingsOpen=true;focus=0;return;}
  if(pauseGame&&stage!=MENU&&focus==4){beginMode(MENU);return;}
  if(stage==MENU&&focus==5){slotsOpen=2;focus=0;return;}
- if(stage==MENU){if(focus==6)quit=true;else if(focus==4){mouseSens=mouseSens>=2.99f?.25f:mouseSens+.25f;saveSettings();}else beginMode(focus==0?RIDGE:focus==1?FIGHT:focus==2?CLUB:BENCH);}
+ if(stage==MENU&&focus==6){openGallery();return;}
+ if(stage==MENU){if(focus==7)quit=true;else if(focus==4){mouseSens=mouseSens>=2.99f?.25f:mouseSens+.25f;saveSettings();}else beginMode(focus==0?RIDGE:focus==1?FIGHT:focus==2?CLUB:BENCH);}
  else if(focus==1)beginMode(MENU);else if(pauseGame){pauseGame=false;music();}else beginMode(stage==RESULT?BENCH:FIGHT);}
 RECT old;
 void fullscreen(){
@@ -3598,12 +3642,14 @@ void action(int k){
  if(k=='U'){relief=!relief;return;}
 
  if(k=='I'){metalFloor=!metalFloor;return;}
- if(showroom&&k=='0'){pickLook=10;clip=0;turn=0;return;}
+ if(showroom&&k=='0'){galCat=0;galPick=0;galSync();clip=0;turn=0;return;}
+ if(showroom&&k>='1'&&k<='4'){galCat=k-'1';galPick=0;galSync();turn=0;return;}
+ if(showroom&&(k==VK_UP||k==VK_DOWN)){galCat=(galCat+(k==VK_UP?3:1))%4;galPick=0;galSync();turn=0;return;}
  if(showroom&&k=='X'){clip=(clip+1)%6;return;}
- if(k=='Y'&&(stage==MENU||showroom)){if(showroom)beginMode(MENU);else{beginMode(CLUB);showroom=true;guests.clear();turn=0;}return;}
+ if(k=='Y'&&(stage==MENU||showroom)){if(showroom)beginMode(MENU);else openGallery();return;}
  if(showroom&&!pauseGame){
  if(k==VK_ESCAPE){beginMode(MENU);return;}
- if(k==VK_LEFT||k==VK_RIGHT)pickLook=(pickLook+(k==VK_LEFT?10:1))%11;
+ if(k==VK_LEFT||k==VK_RIGHT){galPick+=k==VK_LEFT?-1:1;galSync();}
  if(k=='A'||k=='D')turn+=(k=='A'?-1:1)*pi*.25f;
  if(k!='J'&&k!='K'&&k!='L'&&k!='H'&&k!='G'&&k!=VK_F11&&k!='M')return;
  }
@@ -3649,6 +3695,7 @@ void action(int k){
 LRESULT CALLBACK wnd(HWND w,UINT m,WPARAM k,LPARAM l){
  switch(m){
  case WM_MOUSEWHEEL:{bool in=GET_WHEEL_DELTA_WPARAM(k)>0;
+ if(showroom){galZoom=clamp(galZoom*(in?1.15f:.87f),.5f,4.f);return 0;}
  if(camMode==4&&fpsView){camDist=clamp(camDist*(in?.86f:1.16f),1.8f,14.f);return 0;}
  if(camMode==3&&fpsView){chaseDist=clamp(chaseDist*(in?.88f:1.14f),3.f,20.f);return 0;}
  if(camMode==1&&fpsView){shoulderDist=clamp(shoulderDist*(in?.88f:1.14f),1.6f,12.f);return 0;}
@@ -3683,7 +3730,7 @@ LRESULT CALLBACK wnd(HWND w,UINT m,WPARAM k,LPARAM l){
  if(px>width-102*sz&&py<height-340*sz){action(VK_HOME);return 0;}
  turning=true;grabX=px;grabY=py;SetCapture(w);return 0;}
  if(choosing){int idx=cardAt(mouseX*width/sz,mouseY*height/sz);if(idx>=0){pick=idx;if(m==WM_LBUTTONDOWN)chooseTrait(idx);}return 0;}
- if(panel()){float x=mouseX*width/sz,y=mouseY*height/sz-menuTop();if(x>=50&&x<=495&&y>=0&&y<60*rows()&&fmodf(y,60)<49){focus=int(y/60);if(m==WM_LBUTTONDOWN)chooseMenu();}}
+ if(panel()){float x=mouseX*width/sz,y=mouseY*height/sz-menuTop();if(x>=50&&x<=495&&y>=0&&y<rowStep()*rows()&&fmodf(y,rowStep())<rowStep()-11){focus=int(y/rowStep());if(m==WM_LBUTTONDOWN)chooseMenu();}}
  else if(m==WM_LBUTTONDOWN)held=true;return 0;}
  case WM_RBUTTONDOWN:if(!panel()&&!choosing&&!drawer&&!turning&&!freezeScene)useGear();return 0;
  case WM_LBUTTONUP:if(dragLens>=0){dragLens=-1;ReleaseCapture();}if(turning)stopDrag();held=false;return 0;
@@ -4309,6 +4356,23 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE,LPSTR args,int){
  overview=true;mapLift=peak;render();hud();snap("tall.bmp");overview=false;
  clean();for(int j=0;j<400;j++)step(1/120.f);log<<"swept="<<ground(hero)<<endl;
  return 0;}
+ if(testing&&strstr(args,"--testgallery")){
+ beginMode(RIDGE);clearGore();action(VK_F5);if(!crowdStop)return 211;
+ karcherT=59.95f;for(int i=0;i<12;i++)step(1.f/120);if(cleanX<36)return 212;
+ action(VK_F5);karcherT=59.95f;for(int i=0;i<12;i++)step(1.f/120);if(cleanX>=36)return 213;
+ render();hud();snap("stop_hint.bmp");
+ beginMode(MENU);focus=6;chooseMenu();if(!showroom||galCat!=0||pickLook!=10)return 214;
+ render();hud();snap("gal_hero.bmp");
+ action(VK_RIGHT);if(pickLook!=11)return 215;render();hud();snap("gal_staff.bmp");
+ action('2');for(int i=0;i<5;i++){clockT=.4f+i;render();hud();snap("gal_monster"+to_string(i)+".bmp");action(VK_RIGHT);}
+ if(galPick!=0)return 216;
+ action('3');for(int i=0;i<6;i++){render();hud();snap("gal_gun"+to_string(i)+".bmp");action(VK_RIGHT);}
+ action('4');int np=galCount(3);if(np<4)return 217;
+ for(int i=0;i<np;i++){render();hud();if(i%4==0||props[i].name=="karcher"||props[i].name=="portal"||props[i].name=="potion"||props[i].name=="barmod")snap("gal_prop"+to_string(i)+".bmp");action(VK_RIGHT);}
+ SendMessage(win,WM_MOUSEWHEEL,MAKEWPARAM(0,120),0);if(galZoom<=1)return 218;
+ action(VK_ESCAPE);if(showroom||stage!=MENU)return 219;
+ render();hud();snap("gal_menu.bmp");
+ log<<"gallery props "<<np<<" GL "<<glGetError()<<endl;return 0;}
  if(testing&&strstr(args,"--testlooks")){
  action('Y');for(int n:{4,5}){clip=n;pickLook=3;clockT=n==4?.23f:.57f;render();hud();snap(n==4?"climb.bmp":"roll.bmp");}action('0');if(pickLook!=10||clip!=0)return 12;
  for(int i:{10,1,4,7}){clip=i==10?0:i%4;clockT=.37f;pickLook=i;render();hud();snap("look"+to_string(i)+".bmp");}
