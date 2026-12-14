@@ -3582,7 +3582,12 @@ void nudgeVideo(int row,int d){
  saveSettings();}
 void nudgeSens(int d){mouseSens=clamp(roundf((mouseSens+.25f*d)*4)/4,.25f,3.f);saveSettings();}
 float rowStep(){return settingsOpen?40.f:stage==MENU&&!slotsOpen?38.f:60.f;}
-int menuScroll=0,settingsSec=-1;
+int menuScroll=0,settingsSec=-1,tabHover=-1;
+// 0.49: lobby tabs. tabX(i) gives the left edge and width; both drawing and clicks use it.
+const wchar_t* lobbyTabs[]={L"ИГРАТЬ",L"ОРУЖИЕ",L"ГЕРОЙ",L"ГАЛЕРЕЯ",L"НАСТРОЙКИ"};
+float tabW(int i){return i==4?130.f:i==3?110.f:96.f;}
+float tabX(int i,float w){float x=w*.5f-310;for(int j=0;j<i;j++)x+=tabW(j)+18;return x;}
+int tabAt(float x,float y,float w){if(y<14||y>52)return -1;for(int i=0;i<5;i++){float a=tabX(i,w);if(x>=a&&x<a+tabW(i))return i;}return -1;}
 // 0.46: settings are split into sections; each holds rows of settingRow()/nudgeVideo().
 const wchar_t* secName[]={L"ИЗОБРАЖЕНИЕ",L"ЗВУК",L"СТРОБ И ВСПЫШКИ",L"УПРАВЛЕНИЕ И ИГРА"};
 const vector<int> secRows[]={{0,1,2},{13,6,7,8,9},{10,11,12},{3,4,5}};
@@ -3805,8 +3810,7 @@ void hud(){
  // Lobby: soft left fade instead of a solid panel, tabs on top, cards on the right.
  for(int i=0;i<14;i++)rect(i*40.f,0,40,h,0x05040c,.86f*(1-i/14.f));
  rect(0,0,w,64,0x05040c,.78f);rect(0,63,w,1,0x3a3157);
- const wchar_t* tabs[]={L"ИГРАТЬ",L"ОРУЖИЕ",L"ГЕРОЙ",L"ГАЛЕРЕЯ",L"НАСТРОЙКИ"};float tx=w*.5f-300;
- for(int i=0;i<5;i++){float tw=i==0?96.f:i==4?130.f:i==3?110.f:96.f;if(i==0)rect(tx-10,18,tw,30,cyan);txt(tx,40,tabs[i],i==0?ink:ivory,3);tx+=tw+18;}
+ for(int i=0;i<5;i++){float a=tabX(i,w);bool on=i==0,hv=i==tabHover;if(on||hv)rect(a,18,tabW(i),30,on?cyan:0x3a3157,on?1.f:.9f);txt(a+10,40,lobbyTabs[i],on?ink:hv?cyan:ivory,3);}
  txt(w-250,40,L"DJ   /   THE BOSS",gold,3);
  float x0=w-420,y0=96;
  rect(x0,y0,380,198,ink,.82f);rect(x0,y0,380,3,pink);
@@ -3844,7 +3848,7 @@ void hud(){
  else if(slotsOpen)txt(50,menuTop()-18,slotsOpen==1?L"СОХРАНИТЬ   /   выбери слот":L"ЗАГРУЗИТЬ   /   выбери слот",gold,3);
  txt(50,h-112,physical?L"P   Физика суставов   /   T в игре: тест трёх падений":L"P   Простое падение   /   T в игре: тест трёх падений",gold,3);
  txt(50,h-86,L"F11   Полный экран       F9   Эффекты       M   Звук",ivory,3);
- txt(50,h-52,L"BUILD  0.48    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
+ txt(50,h-52,L"BUILD  0.49    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
  }else{
  if(slotFlash>nowS())txt(640,200,slotNote,cyan,3);
  rect(19,18,325,98,ink,.84);txt(36,45,stage==CLUB?L"ОСМОТР":stage==BENCH?L"ТЕСТ   "+n(30-int(age))+L" с":L"DJ   /   "+n(kills)+L" KO",gold);
@@ -3968,6 +3972,10 @@ bool loadSlot(int i){
 wstring slotLabel(int i){SlotHead h;if(!slotHead(i,h))return L"СЛОТ "+to_wstring(i+1)+L"     пусто";
  const wchar_t* st=h.stage==RIDGE?L"Стена":h.stage==FIGHT?L"Сет":L"Клуб";wchar_t t[64];swprintf(t,64,L"%02d.%02d %02d:%02d",h.when.wDay,h.when.wMonth,h.when.wHour,h.when.wMinute);
  return L"СЛОТ "+to_wstring(i+1)+L"   "+st+L"   волна "+to_wstring(h.wave)+L"   KO "+to_wstring(h.kills)+L"   "+t;}
+void openTab(int i){
+ if(i==0){focus=1;return;}
+ if(i==4){settingsOpen=true;settingsSec=-1;focus=0;menuScroll=0;return;}
+ int g=gun;openGallery();galCat=i==1?2:0;galPick=i==1?g:0;galSync();}
 void chooseMenu(){
  if(slotsOpen){if(focus==SLOTS){focus=slotsOpen==1?1:stage==MENU?5:2;slotsOpen=0;return;}
  if(slotsOpen==1){bool ok=saveSlot(focus);slotNote=ok?L"Сохранено в слот "+to_wstring(focus+1):L"Не удалось сохранить";slotFlash=nowS()+2.5;}
@@ -4111,6 +4119,7 @@ LRESULT CALLBACK wnd(HWND w,UINT m,WPARAM k,LPARAM l){
  if(px>width-102*sz&&py<height-340*sz){action(VK_HOME);return 0;}
  turning=true;grabX=px;grabY=py;SetCapture(w);return 0;}
  if(choosing){int idx=cardAt(mouseX*width/sz,mouseY*height/sz);if(idx>=0){pick=idx;if(m==WM_LBUTTONDOWN)chooseTrait(idx);}return 0;}
+ if(stage==MENU&&!slotsOpen&&!settingsOpen){int t=tabAt(mouseX*width/sz,mouseY*height/sz,width/sz);tabHover=t;if(t>=0){if(m==WM_LBUTTONDOWN)openTab(t);return 0;}}
  if(panel()){float x=mouseX*width/sz,y=mouseY*height/sz-menuTop();if(x>=50&&x<=495&&y>=0&&y<rowStep()*visRows()&&fmodf(y,rowStep())<rowStep()-11&&int(y/rowStep())+menuScroll<rows()){focus=int(y/rowStep())+menuScroll;if(m==WM_LBUTTONDOWN)chooseMenu();}}
  else if(m==WM_LBUTTONDOWN)held=true;return 0;}
  case WM_RBUTTONDOWN:if(!panel()&&!choosing&&!drawer&&!turning&&!freezeScene)useGear();return 0;
@@ -4252,7 +4261,10 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE,LPSTR args,int){
  camMode=0;return 0;}
  if(testing&&strstr(args,"--testlobby")){
  beginMode(MENU);gun=1;for(int i=0;i<60;i++)step(1.f/120);render();hud();snap("lobby0.bmp");
- gun=3;render();hud();snap("lobby1.bmp");focus=4;chooseMenu();render();hud();snap("lobby2.bmp");return 0;}
+ gun=3;tabHover=2;render();hud();snap("lobby1.bmp");tabHover=-1;focus=4;chooseMenu();render();hud();snap("lobby2.bmp");
+ beginMode(MENU);openTab(4);if(!settingsOpen)return 230;beginMode(MENU);gun=1;openTab(1);if(!showroom||galCat!=2||galPick!=1)return 231;gun=1;
+ beginMode(MENU);openTab(2);if(!showroom||galCat!=0)return 232;beginMode(MENU);openTab(0);if(focus!=1)return 233;
+ beginMode(MENU);float W=width/sz;if(tabAt(tabX(3,W)+5,30,W)!=3||tabAt(5,30,W)!=-1)return 234;return 0;}
  if(testing&&strstr(args,"--testguns")){
  beginMode(RIDGE);autoFire=false;crowdStop=true;guests.clear();for(int i=0;i<30;i++)step(1.f/120);
  if(!weaponModels)return 180;
