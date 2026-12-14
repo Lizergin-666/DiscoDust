@@ -3568,6 +3568,10 @@ void nudgeVideo(int row,int d){
  saveSettings();}
 void nudgeSens(int d){mouseSens=clamp(roundf((mouseSens+.25f*d)*4)/4,.25f,3.f);saveSettings();}
 float rowStep(){return settingsOpen?40.f:stage==MENU&&!slotsOpen?38.f:60.f;}
+int menuScroll=0;
+float menuTop();
+int visRows(){if(!settingsOpen)return rows();return clamp(int((height/sz-menuTop()-150)/rowStep()),3,rows());}
+void fixScroll(){int v=visRows();if(!settingsOpen){menuScroll=0;return;}menuScroll=clamp(menuScroll,max(0,focus-v+1),focus);menuScroll=clamp(menuScroll,0,rows()-v);}
 float menuTop(){return stage==MENU?(slotsOpen||settingsOpen?302:286):stage==RESULT?456:354;}
 wstring shadowLabel(){
  return (lights==0?wstring(L"ВЫКЛ"):lights==1?wstring(L"СВЕТ"):lights==2?wstring(L"AO"):wstring(L"СВЕТ + AO"))+(lights?(softHigh?L"   HIGH":L"   STD"):L"");
@@ -3795,13 +3799,16 @@ void hud(){
  txt(50,232,pauseGame?L"ПАУЗА":L"СЕТ ОКОНЧЕН",pink,1);
  txt(50,279,L"Время   "+n(age)+L" с       Выбыло   "+n(kills)+L"       На ногах   "+n(guests.size()));}
  const wchar_t* labels[]={L"01     СТЕНА   /   НОВЫЙ РЕЖИМ",L"02     НАЧАТЬ СЕТ",L"03     ОСМОТР КЛУБА",L"04     ТЕСТ ГРАФИКИ   /   30 с",L"",L"06     ЗАГРУЗИТЬ ИГРУ",L"07     ГАЛЕРЕЯ",L"08     ВЫХОД"};
- for(int i=0;i<rows();i++){float st=rowStep(),y=menuTop()+i*st;bool active=focus==i;
- rect(50,y,slotsOpen?620:445,st-11,active?cyan:0x242034);txt(70,y+(st<60?25.f:32.f),slotsOpen?(i==SLOTS?wstring(L"НАЗАД"):slotLabel(i)):settingsOpen?settingRow(i):stage!=MENU&&pauseGame?(i==0?wstring(L"ПРОДОЛЖИТЬ"):i==1?wstring(L"СОХРАНИТЬ"):i==2?wstring(L"ЗАГРУЗИТЬ"):i==3?wstring(L"НАСТРОЙКИ"):wstring(L"В МЕНЮ")):stage==MENU?(i==4?L"05     МЫШЬ   <   "+n(int(roundf(mouseSens*100)))+L"%   >":wstring(labels[i])):i?L"В МЕНЮ":pauseGame?L"ПРОДОЛЖИТЬ":L"ЕЩЁ РАЗ",active?ink:ivory);}
+ fixScroll();{int v=visRows();
+ if(menuScroll>0)txt(360,menuTop()-12,L"выше ещё   (колесо мыши)",cyan,3);
+ if(menuScroll+v<rows())txt(360,menuTop()+v*rowStep()+2,L"ниже ещё   (колесо мыши)",cyan,3);}
+ for(int i=menuScroll;i<min(rows(),menuScroll+visRows());i++){float st=rowStep(),y=menuTop()+(i-menuScroll)*st;bool active=focus==i;
+ rect(50,y,slotsOpen?620:445,st-11,active?cyan:0x242034);txt(70,y+(st<60?25.f:32.f),slotsOpen?(i==SLOTS?wstring(L"НАЗАД"):slotLabel(i)):settingsOpen?settingRow(i):stage!=MENU&&pauseGame?(i==0?wstring(L"ПРОДОЛЖИТЬ"):i==1?wstring(L"СОХРАНИТЬ"):i==2?wstring(L"ЗАГРУЗИТЬ"):i==3?wstring(L"НАСТРОЙКИ"):wstring(L"В МЕНЮ")):stage==MENU?(i==4?wstring(L"05     НАСТРОЙКИ"):wstring(labels[i])):i?L"В МЕНЮ":pauseGame?L"ПРОДОЛЖИТЬ":L"ЕЩЁ РАЗ",active?ink:ivory);}
  if(slotFlash>nowS())txt(50,menuTop()-18,slotNote,cyan,3);
  else if(slotsOpen)txt(50,menuTop()-18,slotsOpen==1?L"СОХРАНИТЬ   /   выбери слот":L"ЗАГРУЗИТЬ   /   выбери слот",gold,3);
  txt(50,h-112,physical?L"P   Физика суставов   /   T в игре: тест трёх падений":L"P   Простое падение   /   T в игре: тест трёх падений",gold,3);
  txt(50,h-86,L"F11   Полный экран       F9   Эффекты       M   Звук",ivory,3);
- txt(50,h-52,L"BUILD  0.44    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
+ txt(50,h-52,L"BUILD  0.45    /    OPENGL     /    "+n(fps)+L" FPS",cyan,3);
  }else{
  if(slotFlash>nowS())txt(640,200,slotNote,cyan,3);
  rect(19,18,325,98,ink,.84);txt(36,45,stage==CLUB?L"ОСМОТР":stage==BENCH?L"ТЕСТ   "+n(30-int(age))+L" с":L"DJ   /   "+n(kills)+L" KO",gold);
@@ -3930,14 +3937,14 @@ void chooseMenu(){
  if(slotsOpen==1){bool ok=saveSlot(focus);slotNote=ok?L"Сохранено в слот "+to_wstring(focus+1):L"Не удалось сохранить";slotFlash=nowS()+2.5;}
  else{SlotHead h;if(!slotHead(focus,h)){slotNote=L"Слот пуст";slotFlash=nowS()+2;return;}int k=focus;if(!loadSlot(k)){slotNote=L"Файл повреждён";slotFlash=nowS()+2.5;}else{slotNote=L"Загружено из слота "+to_wstring(k+1);slotFlash=nowS()+2.5;}}
  return;}
- if(settingsOpen){if(focus==13){settingsOpen=false;focus=3;}else nudgeVideo(focus,1);return;}
+ if(settingsOpen){if(focus==13){settingsOpen=false;focus=stage==MENU?4:3;saveSettings();}else nudgeVideo(focus,1);return;}
  if(pauseGame&&stage!=MENU&&focus==1){if(canSave()){slotsOpen=1;focus=0;}else{slotNote=L"Здесь сохранять нельзя";slotFlash=nowS()+2;}return;}
  if(pauseGame&&stage!=MENU&&focus==2){slotsOpen=2;focus=0;return;}
- if(pauseGame&&stage!=MENU&&focus==3){settingsOpen=true;focus=0;return;}
+ if(pauseGame&&stage!=MENU&&focus==3){settingsOpen=true;focus=0;menuScroll=0;return;}
  if(pauseGame&&stage!=MENU&&focus==4){beginMode(MENU);return;}
  if(stage==MENU&&focus==5){slotsOpen=2;focus=0;return;}
  if(stage==MENU&&focus==6){openGallery();return;}
- if(stage==MENU){if(focus==7)quit=true;else if(focus==4){mouseSens=mouseSens>=2.99f?.25f:mouseSens+.25f;saveSettings();}else if(focus==1)startSet();else beginMode(focus==0?RIDGE:focus==2?CLUB:BENCH);}
+ if(stage==MENU){if(focus==7)quit=true;else if(focus==4){settingsOpen=true;focus=0;menuScroll=0;}else if(focus==1)startSet();else beginMode(focus==0?RIDGE:focus==2?CLUB:BENCH);}
  else if(focus==1)beginMode(MENU);else if(pauseGame){pauseGame=false;music();}else if(stage==RESULT)beginMode(BENCH);else startSet();}
 RECT old;
 void fullscreen(){
@@ -3997,9 +4004,9 @@ void action(int k){
  if(k==VK_F9&&stage!=BENCH)fx=!fx;
  if(k=='M'){sound=!sound;music();}
  if(stage==MENU&&k=='P')physical=!physical;
- if(panel()&&stage==MENU&&focus==4&&(k==VK_LEFT||k==VK_RIGHT)&&!settingsOpen){nudgeSens(k==VK_RIGHT?1:-1);return;}
+ 
  if(panel()&&settingsOpen&&focus<13&&(k==VK_LEFT||k==VK_RIGHT)){nudgeVideo(focus,k==VK_RIGHT?1:-1);return;}
- if(panel()&&settingsOpen&&k==VK_ESCAPE){settingsOpen=false;focus=3;return;}
+ if(panel()&&settingsOpen&&k==VK_ESCAPE){settingsOpen=false;focus=stage==MENU?4:3;saveSettings();return;}
  if(panel()&&slotsOpen&&k==VK_ESCAPE){focus=slotsOpen==1?1:stage==MENU?5:2;slotsOpen=0;return;}
  if(panel()){if(k==VK_UP||k==VK_DOWN)focus=(focus+rows()+(k==VK_UP?-1:1))%rows();
  if(k==VK_RETURN)chooseMenu();if(k>='1'&&k<'1'+rows()){focus=k-'1';chooseMenu();}return;}
@@ -4028,6 +4035,7 @@ void action(int k){
 LRESULT CALLBACK wnd(HWND w,UINT m,WPARAM k,LPARAM l){
  switch(m){
  case WM_MOUSEWHEEL:{bool in=GET_WHEEL_DELTA_WPARAM(k)>0;
+ if(panel()&&settingsOpen){int v=visRows();menuScroll=clamp(menuScroll+(in?-1:1),0,max(0,rows()-v));focus=clamp(focus,menuScroll,menuScroll+v-1);return 0;}
  if(showroom){galZoom=clamp(galZoom*(in?1.15f:.87f),.5f,4.f);return 0;}
  if(camMode==4&&fpsView){camDist=clamp(camDist*(in?.86f:1.16f),1.8f,14.f);return 0;}
  if(camMode==3&&fpsView){chaseDist=clamp(chaseDist*(in?.88f:1.14f),3.f,20.f);return 0;}
@@ -4063,7 +4071,7 @@ LRESULT CALLBACK wnd(HWND w,UINT m,WPARAM k,LPARAM l){
  if(px>width-102*sz&&py<height-340*sz){action(VK_HOME);return 0;}
  turning=true;grabX=px;grabY=py;SetCapture(w);return 0;}
  if(choosing){int idx=cardAt(mouseX*width/sz,mouseY*height/sz);if(idx>=0){pick=idx;if(m==WM_LBUTTONDOWN)chooseTrait(idx);}return 0;}
- if(panel()){float x=mouseX*width/sz,y=mouseY*height/sz-menuTop();if(x>=50&&x<=495&&y>=0&&y<rowStep()*rows()&&fmodf(y,rowStep())<rowStep()-11){focus=int(y/rowStep());if(m==WM_LBUTTONDOWN)chooseMenu();}}
+ if(panel()){float x=mouseX*width/sz,y=mouseY*height/sz-menuTop();if(x>=50&&x<=495&&y>=0&&y<rowStep()*visRows()&&fmodf(y,rowStep())<rowStep()-11&&int(y/rowStep())+menuScroll<rows()){focus=int(y/rowStep())+menuScroll;if(m==WM_LBUTTONDOWN)chooseMenu();}}
  else if(m==WM_LBUTTONDOWN)held=true;return 0;}
  case WM_RBUTTONDOWN:if(!panel()&&!choosing&&!drawer&&!turning&&!freezeScene)useGear();return 0;
  case WM_LBUTTONUP:if(dragLens>=0){dragLens=-1;ReleaseCapture();}if(turning)stopDrag();held=false;return 0;
@@ -4216,7 +4224,10 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE,LPSTR args,int){
  if(testing&&strstr(args,"--testsettings")){
  beginMode(RIDGE);for(int i=0;i<60;i++)step(1.f/120);pauseGame=true;focus=3;chooseMenu();if(!settingsOpen)return 140;
  focus=0;action(VK_RIGHT);if(bright<1.19f)return 141;render();hud();snap("settings.bmp");
- focus=13;chooseMenu();if(settingsOpen)return 142;return 0;}
+ focus=13;render();hud();snap("settings_end.bmp");chooseMenu();if(settingsOpen)return 142;
+ if(menuScroll<=0&&visRows()<rows())return 143;
+ beginMode(MENU);focus=4;chooseMenu();if(!settingsOpen||focus!=0)return 144;render();hud();snap("settings_menu.bmp");
+ focus=13;chooseMenu();if(settingsOpen||focus!=4)return 145;return 0;}
  if(testing&&strstr(args,"--testlaser")){
  // The cursor point lands on the floor or the heap exactly under the cursor; the beam starts at the muzzle.
  beginMode(RIDGE);autoFire=false;crowdStop=true;guests.clear();
