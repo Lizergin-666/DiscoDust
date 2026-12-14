@@ -87,7 +87,7 @@ def read_any(path):
 def write_mp3(x, path):
     pcm = (np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes()
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "s16le", "-ac", "2", "-ar", str(SR), "-i", "-",
-                    "-b:a", "192k", path], input=pcm, check=True)
+                    "-b:a", "160k", path], input=pcm, check=True)
 
 
 def wav_mono(x, path):
@@ -136,6 +136,64 @@ def guns():
         print("gun", f, round(n / SR, 2), "s")
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and len(sys.argv) == 1:
     guns()
     track()
+
+
+# ---- 0.50: reverb slider. Guns: dry part and echo tail in separate files, mixed live by the game
+# (slider 50% = the 0.46 sound). Track: three echo levels per listening mode, the game picks one.
+def split_guns():
+    import wave
+    for mode in ("hall", "ceiling"):
+        d_dir = os.path.join(ROOT, "audio", "rev", mode, "dry"); w_dir = os.path.join(ROOT, "audio", "rev", mode, "wet")
+        os.makedirs(d_dir, exist_ok=True); os.makedirs(w_dir, exist_ok=True)
+        for f in sorted(os.listdir(os.path.join(SRC, "audio_dry"))):
+            with wave.open(os.path.join(SRC, "audio_dry", f)) as w:
+                sr, ch = w.getframerate(), w.getnchannels()
+                x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32).reshape(-1, ch).mean(axis=1) / 32768
+            if sr != SR:
+                x = signal.resample_poly(x, SR, sr)
+            ref_path = os.path.join(ROOT, "audio", "ceiling", f) if mode == "ceiling" else os.path.join(ROOT, "audio", f)
+            with wave.open(ref_path) as w:
+                ref = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+            rt, ln, wet = (1.7, 2.4, .85) if mode == "ceiling" else (1.15, 2.2, .30)
+            ir = impulse(rt, ln)[:, 0]
+            tail = signal.fftconvolve(x, ir)
+            n = int(2.98 * SR)
+            dry = np.zeros(n); dry[:min(n, len(x))] = x[:n]
+            wt = np.zeros(n); wt[:min(n, len(tail))] = tail[:n] * wet
+            if mode == "ceiling":
+                dry = chain(dry, CEILING); wt = chain(wt, CEILING)
+            fade = int(.25 * SR)
+            wt[-fade:] *= np.linspace(1, 0, fade)
+            k = rms(ref) / rms(dry + wt)
+            dry *= k; wt *= k
+            pk = max(np.abs(dry).max(), np.abs(dry + 2 * wt).max())  # 100% slider = double echo
+            if pk > .97:
+                dry *= .97 / pk; wt *= .97 / pk
+            last = max(int(np.nonzero(np.abs(dry) > 1e-4)[0].max()) + 1 if np.any(np.abs(dry) > 1e-4) else 1, 1)
+            wav_mono(dry[:last], os.path.join(d_dir, f)); wav_mono(wt, os.path.join(w_dir, f))
+        print("split", mode)
+
+
+def track_levels():
+    hall_ref = read_any(os.path.join(ROOT, "audio", "tracks", "set1.mp3"))
+    x = read_any(os.path.join(SRC, "tracks", "mixdown13.mp3"))
+    for mode, levels in (("hall", {"low": (.8, .12), "high": (1.8, .62)}), ("ceiling", {"low": (1.3, .25), "high": (2.6, 1.0)})):
+        for name, (rt, wet) in levels.items():
+            y = reverb(x, rt, rt * 1.4, wet)[:len(x)]
+            if mode == "ceiling":
+                y = chain(y, CEILING)
+            y *= rms(hall_ref) / rms(y)
+            pk = np.abs(y).max()
+            if pk > .98:
+                y *= .98 / pk
+            out = os.path.join(ROOT, "audio", "tracks", f"set1_{mode}_{name}.mp3")
+            write_mp3(y, out)
+            print("track", out)
+
+
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "rev":
+    split_guns()
+    track_levels()
